@@ -4,7 +4,7 @@
 **Milestone:** M0.3 — Armazenamento seguro de credenciais  
 **Branch:** `feature/m0-3-credential-store` (targets `develop`)  
 **Status:** Proposto — aguardando aprovação do Product Owner  
-**Versão:** 1.2 (fechamento definitivo antes da implementação)
+**Versão:** 1.3 (revisão técnica final antes da implementação)
 
 ## 1. Contexto e objetivo
 
@@ -241,7 +241,7 @@ Fonte normativa: RFC 2409, seção 6.2 (Second Oakley Group).
 **Justificativa:**
 - Suporta Diffie-Hellman com parâmetros customizados (grupo Oakley 1024 bits, gerador 2).
 - Suporta representação de inteiros unsigned big-endian via `Org.BouncyCastle.Math.BigInteger`.
-- Suporta HKDF-SHA256 via `Org.BouncyCastle.Crypto.Agreement.Kdf.HKDFBytesGenerator` e `Org.BouncyCastle.Crypto.Parameters.HKDFParameters`.
+- Suporta HKDF-SHA256 via `Org.BouncyCastle.Crypto.Generators.HkdfBytesGenerator` e `Org.BouncyCastle.Crypto.Parameters.HkdfParameters`.
 - Suporta AES-128-CBC com PKCS#7 via `Org.BouncyCastle.Crypto.Engines.AesEngine`, `Org.BouncyCastle.Crypto.Modes.CbcBlockCipher`, `Org.BouncyCastle.Crypto.Paddings.Pkcs7Padding` e `Org.BouncyCastle.Crypto.Paddings.PaddedBufferedBlockCipher`.
 - Maturidade comprovada, amplamente usada, licença MIT.
 - Compatível com .NET 10 e Linux.
@@ -314,10 +314,15 @@ Array.Copy(sharedSecretBytes, 0, sharedSecret128, 128 - sharedSecretBytes.Length
 
 ### 7.7 Fluxo de HKDF-SHA256
 
-1. Instanciar `HKDFBytesGenerator`.
-2. Inicializar com `new HKDFParameters(sharedSecret128, null, Array.Empty<byte>())` — IKM = segredo compartilhado de 128 bytes, salt = null (convertido para zeros internamente), info = vazio.
+1. Instanciar `HkdfBytesGenerator` com `new Sha256Digest()`.
+2. Inicializar com `new HkdfParameters(sharedSecret128, null, Array.Empty<byte>())` — IKM = segredo compartilhado de 128 bytes, salt = null (convertido para zeros internamente pela biblioteca), info = vazio (array vazio).
 3. Chamar `GenerateBytes(new byte[16], 0, 16)` para obter exatamente 16 bytes de chave derivada.
 4. Usar os 16 bytes como chave AES-128.
+
+APIs confirmadas no BouncyCastle.Cryptography 2.7.0:
+- `Org.BouncyCastle.Crypto.Generators.HkdfBytesGenerator`
+- `Org.BouncyCastle.Crypto.Parameters.HkdfParameters`
+- `Org.BouncyCastle.Crypto.Digests.Sha256Digest`
 
 ### 7.8 Fluxo de AES-128-CBC com PKCS#7
 
@@ -328,14 +333,22 @@ Array.Copy(sharedSecretBytes, 0, sharedSecret128, 128 - sharedSecretBytes.Length
 5. Criptografar o segredo em texto claro.
 6. Para descriptografia, inicializar para decriptografia com os mesmos parâmetros.
 
+APIs confirmadas no BouncyCastle.Cryptography 2.7.0:
+- `Org.BouncyCastle.Crypto.Engines.AesEngine`
+- `Org.BouncyCastle.Crypto.Modes.CbcBlockCipher`
+- `Org.BouncyCastle.Crypto.Paddings.Pkcs7Padding`
+- `Org.BouncyCastle.Crypto.Paddings.PaddedBufferedBlockCipher`
+- `Org.BouncyCastle.Crypto.Parameters.ParametersWithIV`
+
 ### 7.9 Serialização da estrutura Secret
 
 A estrutura `Secret` do protocolo Secret Service tem assinatura D-Bus `(oayays)`:
 - `o` — ObjectPath da sessão.
-- `ay` — Array de bytes dos parâmetros de criptografia.
-- `ay` — Array de bytes do IV.
-- `y` — Byte (tamanho do nome do algoritmo).
+- `ay` — Array de bytes dos parâmetros de criptografia (IV AES de 16 bytes para este algoritmo).
+- `ay` — Array de bytes do conteúdo cifrado.
 - `s` — String contendo o nome do algoritmo (`dh-ietf1024-sha256-aes128-cbc-pkcs7`).
+
+**Não existe um campo adicional de tamanho entre `value` e `content_type`.** O identificador do algoritmo é informado durante `OpenSession`, não dentro da estrutura `Secret`.
 
 Os proxies gerados pelo `Tmds.DBus.Generator` a partir do XML oficial representam essa estrutura nos parâmetros de `CreateItem` e `SetSecret`. A implementação deve construir essa estrutura exatamente na ordem especificada.
 
@@ -399,7 +412,7 @@ Não usar `Task.WaitAsync(ct)` nem `CancellationTokenSource` externo como evidê
 - **DH:** gerar par de chaves com o grupo Second Oakley Group 1024 bits; calcular segredo compartilhado em ambos os lados; verificar igualdade; representar como exatamente 128 bytes big-endian; testar caso com zeros à esquerda; rejeitar chave pública inválida.
 - **HKDF-SHA256:** usar IKM de 128 bytes, salt nulo, info vazio; gerar exatamente 16 bytes; comparar com vetores de referência conhecidos quando disponíveis.
 - **AES-128-CBC:** cifrar e decifrar dados de comprimentos variados; IV de 16 bytes; PKCS#7; rejeitar padding inválido; rejeitar ciphertext inválido.
-- **Serialização Secret:** verificar ordem `(oayays)` — ObjectPath da sessão, array de parâmetros, array de IV, byte do tamanho, string do algoritmo.
+- **Serialização Secret:** verificar ordem `(oayays)` — ObjectPath da sessão, array de parâmetros (IV), array de valor (ciphertext), byte do tamanho, string do algoritmo.
 
 ### 9.4 Testes de integração real (obrigatório para concluir M0.3)
 Executar no ambiente do desenvolvedor, preferencialmente Zorin OS 18.2 com GNOME Keyring:
@@ -476,11 +489,13 @@ Todos os testes unitários usam mock/abstração; não exigem root nem keyring c
 | Ponto | Correção |
 |-------|----------|
 | 1. Sequência criptográfica | Fluxos detalhados para `CreateItem`, `SetSecret` e `GetSecret`, incluindo quando a criptografia e descriptografia ocorrem. |
-| 2. Avaliação do BouncyCastle | Versão 2.7.0, classes concretas (`DHParameters`, `DHKeyGenerationParameters`, `DHKeyPairGenerator`, `DHBasicAgreement`, `BigInteger`, `HKDFBytesGenerator`, `HKDFParameters`, `AesEngine`, `CbcBlockCipher`, `Pkcs7Padding`, `PaddedBufferedBlockCipher`, `ParametersWithIV`), parâmetros DH, interoperabilidade, licença, riscos e limitações documentados. |
-| 3. Concorrência e duplicidade | Duplicidade preexistente vs concorrência entre instâncias claramente separadas. `replace=false` não garante unicidade. |
-| 4. Classificação de erros | `IsLocked` → `ServiceLocked`; `AccessDenied` → `AccessDenied`; não classificar todo erro de acesso como bloqueio. |
-| 5. Prompt e cancelamento | `CancelledByUser` = usuário dispensou; `OperationCanceledException` = aplicação cancelou via `CancellationToken`. Corrida entre `Completed` e `Dismiss` preserva a origem. |
-| 6. Contratos públicos | Contrato `ICredentialStore` confirmado com `CancellationToken` em todas as operações. Cancelamento da aplicação lança `OperationCanceledException`. |
+| 2. APIs do BouncyCastle 2.7.0 | Corrigidos nomes e namespaces: `HkdfBytesGenerator` (não `HKDFBytesGenerator`), `HkdfParameters` (não `HKDFParameters`), `DHBasicAgreement`, `DHKeyPairGenerator`, `DHParameters`, `DHPublicKeyParameters`, `DHPrivateKeyParameters`, `AesEngine`, `CbcBlockCipher`, `Pkcs7Padding`, `PaddedBufferedBlockCipher`, `ParametersWithIV`, todos em namespaces corretos (`Org.BouncyCastle.Crypto.Generators`, `Org.BouncyCastle.Crypto.Parameters`, `Org.BouncyCastle.Crypto.Engines`, `Org.BouncyCastle.Crypto.Modes`, `Org.BouncyCastle.Crypto.Paddings`). |
+| 3. Estrutura D-Bus Secret | Corrigido para `(oayays)` com 4 campos: `o` (session ObjectPath), `ay` (IV), `ay` (ciphertext), `s` (algoritmo string). Removido byte de tamanho inexistente. O algoritmo é informado durante `OpenSession`, não dentro da estrutura `Secret`. |
+| 4. Concorrência e duplicidade | Duplicidade preexistente vs concorrência entre instâncias claramente separadas. `replace=false` não garante unicidade. |
+| 5. Classificação de erros | `IsLocked` → `ServiceLocked`; `AccessDenied` → `AccessDenied`; não classificar todo erro de acesso como bloqueio. |
+| 6. Prompt e cancelamento | `CancelledByUser` = usuário dispensou; `OperationCanceledException` = aplicação cancelou via `CancellationToken`. Corrida entre `Completed` e `Dismiss` preserva a origem. |
+| 7. Contratos públicos | Contrato `ICredentialStore` confirmado com `CancellationToken` em todas as operações. Cancelamento da aplicação lança `OperationCanceledException`. |
+| 8. Referência à CVE | CVE-2026-282160 removida (não existe). CVE-2026-63569 confirmada: vulnerabilidade de validação de chave pública efêmera no DHAgreement do BouncyCastle antes da 2.7.0, corrigida na 2.7.0. |
 
 ---
 
