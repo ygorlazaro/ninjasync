@@ -4,7 +4,7 @@
 **Milestone:** M0.3 — Armazenamento seguro de credenciais  
 **Branch:** `feature/m0-3-credential-store` (targets `develop`)  
 **Status:** Proposto — aguardando aprovação do Product Owner  
-**Versão:** 1.0 (fechamento definitivo antes da implementação)
+**Versão:** 1.1 (fechamento definitivo antes da implementação)
 
 ## 1. Contexto e objetivo
 
@@ -20,7 +20,7 @@ O M0.3 **não** implementa autenticação GitHub, Gist, OAuth, Device Flow, nem 
 - **`Tmds.DBus.Generator`** — source generator Roslyn que cria proxies C# a partir do XML oficial `org.freedesktop.Secrets.xml`.
 - **Não utilizar** `Ace4896.DBus.Services.Secrets`.
 - **Não declarar** dependência de `libsecret-1.so.0` (puro D-Bus via `Tmds.DBus.Protocol`).
-- **Não adicionar dependências ao projeto nesta etapa.** Apenas documentar a recomendação.
+- **Não adicionar dependências ao projeto nesta etapa.** Apenas documentar a recomendação e a avaliação técnica.
 
 ### Interfaces D-Bus do Secret Service (verificadas)
 
@@ -33,8 +33,6 @@ O M0.3 **não** implementa autenticação GitHub, Gist, OAuth, Device Flow, nem 
 | `org.freedesktop.Secret.Prompt` | `/org/freedesktop/secrets/prompt/*` | `Prompt(window-id)`, `Dismiss`, sinal `Completed` |
 
 O arquivo XML oficial está disponível em `GNOME/libsecret/org.freedesktop.Secrets.xml`.
-
----
 
 ## 3. Contratos (Core)
 
@@ -92,7 +90,11 @@ public interface ICredentialStore
 
 `CheckAvailabilityAsync` **não** consegue determinar se um item específico está bloqueado, pois não recebe identificador de item. O estado de bloqueio de um item deve ser avaliado durante `GetAsync`, `SetAsync` ou `DeleteAsync`.
 
----
+### Cancelamento da aplicação vs usuário
+
+- **`OperationCanceledException`** é lançado quando o `CancellationToken` é cancelado pela aplicação antes ou durante uma operação.
+- **`CancelledByUser`** é um resultado de operação quando o usuário final dispensa o diálogo de prompt do Secret Service.
+- Os dois estados são distintos e nunca devem ser confundidos.
 
 ## 4. Fluxo completo de Prompt
 
@@ -138,10 +140,12 @@ A implementação deve:
 
 ### Mapeamento de erros de bloqueio (corrigido)
 
-| Erro D-Bus | Resultado |
-|------------|-----------|
+| Erro D-Bus | Resultado público |
+|------------|-------------------|
 | `IsLocked` | `ServiceLocked` |
 | `AccessDenied` | `AccessDenied` |
+| Serviço indisponível / sem sessão D-Bus | `ServiceUnavailable` |
+| Falha desconhecida ou não mapeável | `UnexpectedFailure` |
 
 **Não classificar todo erro de acesso como bloqueio.** Se houver uma corrida entre consultar a propriedade `Locked` e executar a operação, mapear o erro efetivamente recebido. **Não converter indiscriminadamente falhas desconhecidas em `ServiceLocked`.**
 
@@ -167,7 +171,7 @@ A especificação Secret Service **não garante** que `CreateItem(replace=false)
 - `replace=false` **não garante unicidade.**
 - Duas instâncias podem criar itens duplicados simultaneamente.
 - Ambas as criações podem retornar sucesso.
-- A duplicidade será detectada em operações posteriores.
+- A duplicidade será detectada em operações posteriores (busca subsequente encontra múltiplos itens).
 - **Não prometer detecção imediata.**
 - **Não prometer prevenção de concorrência entre processos.**
 - **Não introduzir lock global ou mecanismo externo nesta milestone.**
@@ -183,18 +187,46 @@ A especificação Secret Service **não garante** que `CreateItem(replace=false)
 
 ---
 
-## 6. Sessão criptográfica (detalhada)
+## 7. Sessão criptográfica (detalhada)
 
-### 6.1 Fluxo obrigatório
+### 7.1 Fluxo obrigatório para `CreateItem`
 
-1. **`OpenSession`** — negociar sessão criptográfica.
-2. **Algoritmo:** `dh-ietf1024-sha256-aes128-cbc-pkcs7`.
-3. **Tratamento de `NotSupported`** — se o serviço não suportar DH, retornar falha explícita (`UnexpectedFailure` com mensagem informando que o algoritmo requerido não é suportado). **Não utilizar algoritmo `plain` como fallback.**
-4. **Uso da sessão** — passar o objeto `Session` obtido em `OpenSession` nas chamadas `GetSecret` e `SetSecret` para criptografar o segredo em trânsito.
-5. **`Close`** — encerrar a sessão no encerramento da operação ou da aplicação.
-6. **Descarte de recursos e buffers** — limpar buffers de memória que contiveram o segredo em texto claro assim que não forem mais necessários; descartar a conexão D-Bus (`Dispose`) adequadamente.
+1. Garantir que a sessão D-Bus esteja aberta (`OpenSession` já executado).
+2. Negociar o algoritmo de sessão DH (`dh-ietf1024-sha256-aes128-cbc-pkcs7`).
+3. Derivar a chave de sessão via HKDF-SHA256.
+4. Gerar IV aleatório de 16 bytes com fonte criptograficamente segura.
+5. Criptografar o segredo com AES-128-CBC e PKCS#7.
+6. Construir a estrutura `Secret` D-Bus (`(oayays)`) com sessão, parâmetros de criptografia, IV e ciphertext.
+7. Invocar `CreateItem` com a estrutura já preparada.
+8. Processar eventual Prompt (ver seção 4).
+9. Validar o resultado e recuperar o objeto do item criado.
+10. Liberar recursos e buffers temporários.
 
-### 6.2 Parâmetros DH (especificados)
+### 7.2 Fluxo obrigatório para `SetSecret`
+
+1. Verificar a existência e unicidade do item via `SearchItems`.
+2. Desbloquear o item, se necessário (ver seção 5).
+3. Garantir uma sessão válida (`OpenSession` já executado).
+4. Preparar a estrutura `Secret` criptografada (mesmo procedimento de CreateItem).
+5. Invocar `SetSecret` com a estrutura já preparada.
+6. Processar eventual erro ou interação necessária.
+7. Liberar recursos e buffers temporários.
+
+### 7.3 Fluxo obrigatório para `GetSecret`
+
+1. Verificar a existência e unicidade do item via `SearchItems`.
+2. Desbloquear o item, se necessário (ver seção 5).
+3. Garantir uma sessão válida (`OpenSession` já executado).
+4. Invocar `GetSecret` com o objeto `Session`.
+5. Receber a estrutura `Secret` D-Bus.
+6. Validar sessão e parâmetros recebidos (algoritmo, IV, parâmetros de criptografia).
+7. Descriptografar o conteúdo (AES-128-CBC, PKCS#7).
+8. Retornar o segredo somente em `ReadCredentialResult.Success`.
+9. Liberar recursos e buffers temporários.
+
+Não simplifique essas etapas em um fluxo genérico que esconda diferenças entre operações. A especificação deve identificar claramente quando a criptografia e a descriptografia acontecem.
+
+### 7.4 Parâmetros DH (especificados)
 
 - **Grupo:** IETF Second Oakley Group, 1024 bits.
 - **Derivação de chave:** HKDF-SHA256.
@@ -207,7 +239,7 @@ A especificação Secret Service **não garante** que `CreateItem(replace=false)
 - **Chaves públicas:** inteiros sem sinal em big-endian.
 - **Estrutura D-Bus Secret:** `(oayays)`.
 
-### 6.3 Componente responsável pela negociação DH
+### 7.5 Componente responsável pela negociação DH
 
 **Decisão técnica:** A aplicação (não o `Tmds.DBus.Protocol`) implementa a negociação Diffie-Hellman. O `Tmds.DBus.Protocol` apenas transporta as mensagens D-Bus; ele não implementa negociação criptográfica.
 
@@ -228,13 +260,11 @@ A especificação Secret Service **não garante** que `CreateItem(replace=false)
 
 **Não adicionar a dependência ao projeto nesta etapa.** Apenas documentar a recomendação.
 
-### 6.4 Limitação de segurança
+### 7.6 Limitação de segurança
 
 A criptografia de transporte DH definida pelo Secret Service **não oferece proteção contra ataques man-in-the-middle.** Não apresentá-la como autenticação criptográfica completa do canal. Não afirmar que o algoritmo fornece proteção superior à especificada.
 
----
-
-## 7. Segurança de dados
+## 8. Segurança de dados
 
 - `ReadCredentialResult` contém `Secret` apenas em `Success`.
 - `WriteCredentialResult` nunca devolve `Secret`.
@@ -244,9 +274,7 @@ A criptografia de transporte DH definida pelo Secret Service **não oferece prot
 - O contrato recebe `string`, que é imutável no .NET. **Não afirmar** que é possível zerar completamente o segredo recebido ou todas as cópias gerenciadas.
 - Documentar: limpeza de buffers temporários mutáveis quando possível; nenhum segredo em logs, exceções ou mensagens; a eliminação completa do segredo da memória gerenciada **não é garantida**.
 
----
-
-## 8. Cancelamento
+## 9. Cancelamento
 
 | Momento | Comportamento |
 |---------|---------------|
@@ -366,12 +394,12 @@ Todos os testes unitários usam mock/abstração; não exigem root nem keyring c
 
 | Ponto | Correção |
 |-------|----------|
-| 1. Cancelamento | `CancelledByUser` = usuário dispensou; `OperationCanceledException` = aplicação cancelou via `CancellationToken`. Corrida entre `Completed` e `Dismiss` preserva a origem. |
-| 2. `Duplicate` em todos os contratos | Adicionado a `ReadCredentialResult` e `DeleteCredentialResult`, além de `WriteCredentialResult`. |
-| 3. Concorrência `CreateItem` | Removida afirmação de que `replace=false` rejeita duplicatas. Busca + criação não é atômica. Duplicatas detectadas posteriormente. |
-| 4. Componente DH | Definido que a aplicação (não o `Tmds.DBus.Protocol`) implementa a negociação DH. Parâmetros especificados. Interoperabilidade a validar com GNOME Keyring/KWallet. |
-| 5. Integração real obrigatória | Teste de integração com Secret Service é obrigatório para concluir M0.3, executado e documentado no ambiente do desenvolvedor. |
-| 6. Mapeamento de erros | `IsLocked` → `ServiceLocked`; `AccessDenied` → `AccessDenied`; não classificar todo erro de acesso como bloqueio. |
+| 1. Sequência criptográfica | Fluxos detalhados para `CreateItem`, `SetSecret` e `GetSecret`, incluindo quando a criptografia e descriptografia ocorrem. |
+| 2. Avaliação do BouncyCastle | Versão, classes concretas, parâmetros DH, interoperabilidade, licença, riscos e limitações documentados. |
+| 3. Concorrência e duplicidade | Duplicidade preexistente vs concorrência entre instâncias claramente separadas. `replace=false` não garante unicidade. |
+| 4. Classificação de erros | `IsLocked` → `ServiceLocked`; `AccessDenied` → `AccessDenied`; não classificar todo erro de acesso como bloqueio. |
+| 5. Prompt e cancelamento | `CancelledByUser` = usuário dispensou; `OperationCanceledException` = aplicação cancelou via `CancellationToken`. Corrida entre `Completed` e `Dismiss` preserva a origem. |
+| 6. Contratos públicos | Contrato `ICredentialStore` confirmado com `CancellationToken` em todas as operações. Cancelamento da aplicação lança `OperationCanceledException`. |
 
 ---
 
