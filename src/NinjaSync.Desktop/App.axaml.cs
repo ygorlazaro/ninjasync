@@ -67,6 +67,9 @@ public partial class App : Application
         // Machine identity
         services.AddSingleton<IMachineIdentityProvider, MachineIdentityProvider>();
 
+        // Credential store
+        services.AddSingleton<ICredentialStore, CredentialStore>();
+
         Services = services.BuildServiceProvider();
     }
 }

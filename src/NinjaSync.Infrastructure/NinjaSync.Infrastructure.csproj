@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <DBusGeneratorMode>Proxy</DBusGeneratorMode>
   </PropertyGroup>
 
   <ItemGroup>
@@ -12,4 +13,18 @@
       <_Parameter1>NinjaSync.Tests</_Parameter1>
     </AssemblyAttribute>
   </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+    <PackageReference Include="Tmds.DBus" Version="0.95.2" />
+    <PackageReference Include="Tmds.DBus.Generator" Version="0.95.3" />
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="Secrets/org.freedesktop.Secrets.xml">
+      <Namespace>NinjaSync.Infrastructure.Secrets</Namespace>
+    </AdditionalFiles>
+  </ItemGroup>
+
 </Project>

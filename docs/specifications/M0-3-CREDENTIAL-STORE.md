@@ -4,7 +4,7 @@
 **Milestone:** M0.3 — Armazenamento seguro de credenciais  
 **Branch:** `feature/m0-3-credential-store` (targets `develop`)  
 **Status:** Proposto — aguardando aprovação do Product Owner  
-**Versão:** 1.3 (revisão técnica final antes da implementação)
+**Versão:** 1.4 (revisão técnica final antes da implementação)
 
 ## 1. Contexto e objetivo
 
@@ -180,7 +180,7 @@ A especificação Secret Service **não garante** que `CreateItem(replace=false)
 4. Executar `GetAsync`.
 5. Confirmar que o novo segredo foi recuperado.
 
-`Duplicate` é reservado à existência de múltiplos itens ou à corrida entre processos durante a criação.
+`Duplicate` é retornado apenas quando uma busca identifica mais de um item correspondente. A corrida entre processos pode criar itens duplicados sem que o protocolo retorne `Duplicate` na criação; a duplicidade será detectada apenas em operações posteriores.
 
 ## 7. Sessão criptográfica (detalhada)
 
@@ -513,7 +513,7 @@ Todos os testes unitários usam mock/abstração; não exigem root nem keyring c
 | 1. Sequência criptográfica | Fluxos detalhados para `CreateItem`, `SetSecret` e `GetSecret`, incluindo quando a criptografia e descriptografia ocorrem. |
 | 2. APIs do BouncyCastle 2.7.0 | Corrigidos nomes e namespaces: `HkdfBytesGenerator` (não `HKDFBytesGenerator`), `HkdfParameters` (não `HKDFParameters`), `DHBasicAgreement`, `DHKeyPairGenerator`, `DHParameters`, `DHPublicKeyParameters`, `DHPrivateKeyParameters`, `AesEngine`, `CbcBlockCipher`, `Pkcs7Padding`, `PaddedBufferedBlockCipher`, `ParametersWithIV`, todos em namespaces corretos (`Org.BouncyCastle.Crypto.Generators`, `Org.BouncyCastle.Crypto.Parameters`, `Org.BouncyCastle.Crypto.Engines`, `Org.BouncyCastle.Crypto.Modes`, `Org.BouncyCastle.Crypto.Paddings`). |
 | 3. Estrutura D-Bus Secret | Corrigido para `(oayays)` com 4 campos: `o` (session ObjectPath), `ay` (IV), `ay` (ciphertext), `s` (tipo de conteúdo). Removido byte de tamanho inexistente. O algoritmo é informado durante `OpenSession`, não dentro da estrutura `Secret`. |
-| 4. Concorrência e duplicidade | Duplicidade preexistente vs concorrência entre instâncias claramente separadas. `replace=false` não garante unicidade. |
+| 4. Concorrência e duplicidade | `Duplicate` retornado apenas quando busca identifica múltiplos itens. Corrida entre processos pode criar duplicatas sem retorno imediato de `Duplicate`. `replace=false` não garante unicidade. |
 | 5. Classificação de erros | `IsLocked` → `ServiceLocked`; `AccessDenied` → `AccessDenied`; não classificar todo erro de acesso como bloqueio. |
 | 6. Prompt e cancelamento | `CancelledByUser` = usuário dispensou; `OperationCanceledException` = aplicação cancelou via `CancellationToken`. Corrida entre `Completed` e `Dismiss` preserva a origem. |
 | 7. Contratos públicos | Contrato `ICredentialStore` confirmado com `CancellationToken` em todas as operações. Cancelamento da aplicação lança `OperationCanceledException`. |
