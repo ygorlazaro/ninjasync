@@ -1,8 +1,8 @@
-namespace NinjaSync.Core.Contracts;
+namespace NinjaSync.Desktop.Contracts;
 
 /// <summary>
 /// Contrato de navegação entre telas da aplicação.
-/// Mantido no Core para manter a shell livre de implementação concreta de UI.
+/// Mantido no Desktop por se tratar de uma preocupação de interface.
 /// </summary>
 public interface INavigationService
 {
@@ -20,6 +20,7 @@ public interface INavigationService
 
 /// <summary>
 /// Contrato para resolução de view models pelo composition root.
+/// Mantido no Desktop por se tratar de uma preocupação de interface.
 /// </summary>
 public interface IViewModelLocator
 {

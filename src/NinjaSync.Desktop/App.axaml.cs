@@ -3,8 +3,10 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Microsoft.Extensions.DependencyInjection;
 using NinjaSync.Core.Contracts;
+using NinjaSync.Desktop.Contracts;
 using NinjaSync.Desktop.Services;
 using NinjaSync.Desktop.ViewModels;
+using NinjaSync.Infrastructure.Services;
 using System;
 using System.Collections.Generic;
 
@@ -32,6 +34,12 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
+    // AVLN3001 (MainWindow sem construtor público padrão): intencional. O MainWindow
+    // é instanciado exclusivamente via DI com construtor que recebe ShellViewModel
+    // (composition root no Desktop, ADR-0006). Nunca é instanciado pelo carregador de
+    // recursos XAML do Avalonia. Não se introduz construtor padrão apenas para silenciar
+    // o warning, pois isso quebraria a injeção de dependência.
+
     private void ConfigureServices()
     {
         var services = new ServiceCollection();
@@ -55,6 +63,9 @@ public partial class App : Application
         services.AddSingleton<MyProfileViewModel>();
         services.AddSingleton<MyMachinesViewModel>();
         services.AddSingleton<SettingsViewModel>();
+
+        // Machine identity
+        services.AddSingleton<IMachineIdentityProvider, MachineIdentityProvider>();
 
         Services = services.BuildServiceProvider();
     }

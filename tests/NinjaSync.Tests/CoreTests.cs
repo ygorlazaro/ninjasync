@@ -3,26 +3,6 @@ using Xunit;
 
 namespace NinjaSync.Tests;
 
-public class NavigationItemTests
-{
-    [Fact]
-    public void NavigationItem_HasRequiredProperties()
-    {
-        var item = new NavigationItem
-        {
-            Key = "Dashboard",
-            Title = "Dashboard",
-            Icon = "Home",
-            ViewModelType = "DashboardViewModel"
-        };
-
-        Assert.Equal("Dashboard", item.Key);
-        Assert.Equal("Dashboard", item.Title);
-        Assert.Equal("Home", item.Icon);
-        Assert.Equal("DashboardViewModel", item.ViewModelType);
-    }
-}
-
 public class ConfigurableCategoryTests
 {
     [Fact]

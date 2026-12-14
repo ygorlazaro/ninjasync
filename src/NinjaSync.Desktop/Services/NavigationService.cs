@@ -1,6 +1,6 @@
 using System.Collections.Generic;
-using NinjaSync.Core.Contracts;
-using NinjaSync.Core.Models;
+using NinjaSync.Desktop.Contracts;
+using NinjaSync.Desktop.Models;
 
 namespace NinjaSync.Desktop.Services;
 

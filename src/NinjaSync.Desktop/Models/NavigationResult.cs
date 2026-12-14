@@ -1,8 +1,8 @@
-namespace NinjaSync.Core.Models;
+namespace NinjaSync.Desktop.Models;
 
 /// <summary>
 /// Resultado de uma operação de navegação ou ação de interface.
-/// Mantido no Core para evitar vazamento de preocupações de UI.
+/// Pertence à camada de interface.
 /// </summary>
 public sealed class NavigationResult
 {

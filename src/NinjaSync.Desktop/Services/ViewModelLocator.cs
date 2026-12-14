@@ -1,4 +1,4 @@
-using NinjaSync.Core.Contracts;
+using NinjaSync.Desktop.Contracts;
 using System;
 
 namespace NinjaSync.Desktop.Services;
