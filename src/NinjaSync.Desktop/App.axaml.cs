@@ -3,8 +3,10 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Microsoft.Extensions.DependencyInjection;
 using NinjaSync.Core.Contracts;
+using NinjaSync.Desktop.Contracts;
 using NinjaSync.Desktop.Services;
 using NinjaSync.Desktop.ViewModels;
+using NinjaSync.Infrastructure.Services;
 using System;
 using System.Collections.Generic;
 
@@ -55,6 +57,9 @@ public partial class App : Application
         services.AddSingleton<MyProfileViewModel>();
         services.AddSingleton<MyMachinesViewModel>();
         services.AddSingleton<SettingsViewModel>();
+
+        // Machine identity
+        services.AddSingleton<IMachineIdentityProvider, MachineIdentityProvider>();
 
         Services = services.BuildServiceProvider();
     }

@@ -5,6 +5,7 @@
              xmlns:controls="clr-namespace:NinjaSync.Desktop.Views.Controls"
              xmlns:viewModels="clr-namespace:NinjaSync.Desktop.ViewModels"
              xmlns:coreModels="clr-namespace:NinjaSync.Core.Models;assembly=NinjaSync.Core"
+             xmlns:desktopModels="clr-namespace:NinjaSync.Desktop.Models;assembly=NinjaSync.Desktop"
              mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="700"
              x:DataType="viewModels:ShellViewModel"
              x:Class="NinjaSync.Desktop.Views.Shell">
@@ -32,7 +33,7 @@
 
                 <ItemsControl ItemsSource="{Binding NavigationItems}" Margin="0">
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="coreModels:NavigationItem">
+                        <DataTemplate x:DataType="desktopModels:NavigationItem">
                             <Button Classes="navButton"
                                     Content="{Binding Title}"
                                     Command="{Binding $parent[UserControl].DataContext.NavigateCommand}"

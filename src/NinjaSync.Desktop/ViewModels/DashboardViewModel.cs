@@ -1,6 +1,4 @@
 using System.Collections.ObjectModel;
-using NinjaSync.Core.Contracts;
-using NinjaSync.Core.Models;
 
 namespace NinjaSync.Desktop.ViewModels;
 
