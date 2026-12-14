@@ -221,7 +221,19 @@ A especificação Secret Service **não garante** que `CreateItem(replace=false)
 
 Não simplifique essas etapas em um fluxo genérico que esconda diferenças entre operações. A especificação deve identificar claramente quando a criptografia e a descriptografia acontecem.
 
-### 7.4 Parâmetros DH (especificados)
+### 7.4 Fluxo obrigatório para `DeleteAsync`
+
+1. Buscar os itens pelos atributos (service + account) via `SearchItems`.
+2. Zero itens encontrados → retornar `NotFound`.
+3. Mais de um item encontrado → retornar `Duplicate` (inconsistência explícita, não escolher arbitrariamente).
+4. Um item encontrado → verificar a propriedade `Locked`.
+5. Se o item estiver bloqueado → desbloquear via `Unlock` (ver seção 5).
+6. Executar `Delete` no objeto do item.
+7. Processar eventual Prompt retornado pela operação (ver seção 4).
+8. Validar o resultado da exclusão.
+9. Liberar recursos e buffers temporários.
+
+### 7.5 Parâmetros DH (especificados)
 
 O protocolo Secret Service utiliza o algoritmo `dh-ietf1024-sha256-aes128-cbc-pkcs7`. O grupo Diffie-Hellman deve ser o **IETF Second Oakley Group, 1024 bits**, definido na seção 6.2 da RFC 2409.
 
@@ -232,7 +244,7 @@ O protocolo Secret Service utiliza o algoritmo `dh-ietf1024-sha256-aes128-cbc-pk
 
 Fonte normativa: RFC 2409, seção 6.2 (Second Oakley Group).
 
-### 7.5 Componente responsável pela negociação DH
+### 7.6 Componente responsável pela negociação DH
 
 **Decisão técnica:** A aplicação (não o `Tmds.DBus.Protocol`) implementa a negociação Diffie-Hellman. O `Tmds.DBus.Protocol` apenas transporta as mensagens D-Bus; ele não implementa negociação criptográfica.
 
@@ -241,6 +253,7 @@ Fonte normativa: RFC 2409, seção 6.2 (Second Oakley Group).
 **Justificativa:**
 - Suporta Diffie-Hellman com parâmetros customizados (grupo Oakley 1024 bits, gerador 2).
 - Suporta representação de inteiros unsigned big-endian via `Org.BouncyCastle.Math.BigInteger`.
+- Suporta geração de pares de chaves DH via `Org.BouncyCastle.Crypto.Generators.GeneratorUtilities.GetKeyPairGenerator("DH")`.
 - Suporta HKDF-SHA256 via `Org.BouncyCastle.Crypto.Generators.HkdfBytesGenerator` e `Org.BouncyCastle.Crypto.Parameters.HkdfParameters`.
 - Suporta AES-128-CBC com PKCS#7 via `Org.BouncyCastle.Crypto.Engines.AesEngine`, `Org.BouncyCastle.Crypto.Modes.CbcBlockCipher`, `Org.BouncyCastle.Crypto.Paddings.Pkcs7Padding` e `Org.BouncyCastle.Crypto.Paddings.PaddedBufferedBlockCipher`.
 - Maturidade comprovada, amplamente usada, licença MIT.
@@ -253,23 +266,20 @@ Fonte normativa: RFC 2409, seção 6.2 (Second Oakley Group).
 
 **Não adicionar a dependência ao projeto nesta etapa.** Apenas documentar a recomendação.
 
-### 7.6 Fluxo de negociação Diffie-Hellman (detalhado)
+### 7.7 Fluxo de negociação Diffie-Hellman (detalhado)
 
-1. Instanciar `DHParameters` com o primo `p` e gerador `g` do Second Oakley Group (1024 bits).
-2. Instanciar `DHKeyGenerationParameters` com um `SecureRandom` e os parâmetros.
-3. Instanciar `DHKeyPairGenerator` com `"DH"` e inicializar com os parâmetros.
-4. Gerar par de chaves (`AsymmetricCipherKeyPair`) — chave privada (`DHPrivateKeyParameters`) e pública (`DHPublicKeyParameters`).
-5. Exportar a chave pública como inteiro big-endian, com exatamente 128 bytes (zeros à esquerda preservados).
-6. Enviar a chave pública ao Secret Service durante `OpenSession`.
-7. Receber a chave pública remota do serviço.
-8. Converter os bytes recebidos para `BigInteger` (unsigned, big-endian).
-9. Instanciar `DHPublicKeyParameters` com o valor público recebido e os mesmos parâmetros DH.
-10. Instanciar `DHBasicAgreement`, inicializar com a chave privada local (`Init`).
-11. Calcular o segredo compartilhado (`CalculateAgreement` com a chave pública remota) — resultado é um `BigInteger`.
-12. Converter o segredo compartilhado para exatamente 128 bytes, unsigned, big-endian, com zeros à esquerda preservados. Rejeitar valores maiores que 128 bytes.
-13. Usar os 128 bytes como Input Keying Material (IKM) para HKDF-SHA256.
+1. Preparar os parâmetros DH fixos (primo `p` e gerador `g` do Second Oakley Group, 1024 bits).
+2. Gerar o par de chaves local (privada + pública).
+3. Preparar a representação da chave pública local como inteiro unsigned big-endian.
+4. Invocar `OpenSession` informando o algoritmo DH escolhido (`dh-ietf1024-sha256-aes128-cbc-pkcs7`) e enviando os dados de entrada do cliente (chave pública local).
+5. Receber os dados de saída do serviço, incluindo a chave pública remota.
+6. Validar e interpretar a chave pública remota (unsigned big-endian).
+7. Calcular o segredo compartilhado via `DHBasicAgreement`.
+8. Representar o segredo compartilhado como exatamente 128 bytes unsigned big-endian, com zeros à esquerda preservados.
+9. Derivar a chave AES-128 via HKDF-SHA256 usando o segredo compartilhado como IKM.
+10. Utilizar a sessão aberta nas operações `CreateItem`, `GetSecret` e `SetSecret` do Secret Service.
 
-### 7.6.1 Pseudocódigo da negociação DH
+### 7.7.1 Pseudocódigo da negociação DH
 
 ```csharp
 // 1. Parâmetros fixos (RFC 2409, seção 6.2)
@@ -288,14 +298,11 @@ AsymmetricCipherKeyPair keyPair = keyPairGenerator.GenerateKeyPair();
 DHPublicKeyParameters myPublic = (DHPublicKeyParameters)keyPair.Public;
 DHPrivateKeyParameters myPrivate = (DHPrivateKeyParameters)keyPair.Private;
 
-// 4. Enviar myPublic.Y como 128 bytes big-endian
+// 4. Enviar myPublic.Y como inteiro unsigned big-endian (comprimento conforme o valor, zeros à esquerda preservados)
 byte[] myPublicBytes = myPublic.Y.ToByteArrayUnsigned();
-if (myPublicBytes.Length > 128) throw new Exception("Chave pública maior que 128 bytes");
-byte[] myPublic128 = new byte[128];
-Array.Copy(myPublicBytes, 0, myPublic128, 128 - myPublicBytes.Length, myPublicBytes.Length);
 
-// 5. Receber chave pública remota (bytes remotos)
-BigInteger remotePublicY = new BigInteger(remotePublicBytes);
+// 5. Receber chave pública remota (bytes remotos, inteiro unsigned big-endian)
+BigInteger remotePublicY = new BigInteger(1, remotePublicBytes);
 DHPublicKeyParameters remotePublic = new DHPublicKeyParameters(remotePublicY, dhParams);
 
 // 6. Calcular segredo compartilhado
@@ -303,7 +310,7 @@ DHBasicAgreement agreement = new DHBasicAgreement();
 agreement.Init(myPrivate);
 BigInteger sharedSecret = agreement.CalculateAgreement(remotePublic);
 
-// 7. Converter segredo compartilhado para 128 bytes unsigned big-endian
+// 7. Converter segredo compartilhado para 128 bytes unsigned big-endian (zeros à esquerda preservados)
 byte[] sharedSecretBytes = sharedSecret.ToByteArrayUnsigned();
 if (sharedSecretBytes.Length > 128) throw new Exception("Segredo compartilhado maior que 128 bytes");
 byte[] sharedSecret128 = new byte[128];
@@ -312,7 +319,7 @@ Array.Copy(sharedSecretBytes, 0, sharedSecret128, 128 - sharedSecretBytes.Length
 // 8. Usar sharedSecret128 como IKM para HKDF-SHA256
 ```
 
-### 7.7 Fluxo de HKDF-SHA256
+### 7.8 Fluxo de HKDF-SHA256
 
 1. Instanciar `HkdfBytesGenerator` com `new Sha256Digest()`.
 2. Inicializar com `new HkdfParameters(sharedSecret128, null, Array.Empty<byte>())` — IKM = segredo compartilhado de 128 bytes, salt = null (convertido para zeros internamente pela biblioteca), info = vazio (array vazio).
@@ -324,14 +331,28 @@ APIs confirmadas no BouncyCastle.Cryptography 2.7.0:
 - `Org.BouncyCastle.Crypto.Parameters.HkdfParameters`
 - `Org.BouncyCastle.Crypto.Digests.Sha256Digest`
 
-### 7.8 Fluxo de AES-128-CBC com PKCS#7
+### 7.9 Fluxo de AES-128-CBC com PKCS#7
 
-1. Instanciar `AesEngine`.
-2. Instanciar `CbcBlockCipher(new AesEngine())`.
-3. Instanciar `PaddedBufferedBlockCipher(new CbcBlockCipher(new AesEngine()), new Pkcs7Padding())`.
-4. Inicializar para criptografia com `new ParametersWithIV(keyParameter, iv)`.
-5. Criptografar o segredo em texto claro.
-6. Para descriptografia, inicializar para decriptografia com os mesmos parâmetros.
+1. Construir `KeyParameter` a partir da chave derivada de 16 bytes.
+2. Instanciar `AesEngine`.
+3. Instanciar `CbcBlockCipher(new AesEngine())`.
+4. Instanciar `PaddedBufferedBlockCipher(new CbcBlockCipher(new AesEngine()), new Pkcs7Padding())`.
+5. Inicializar para criptografia com `new ParametersWithIV(keyParameter, iv)`.
+6. Chamar `ProcessBytes(plaintext, 0, plaintext.Length, outputBuffer, 0)`.
+7. Chamar `DoFinal(outputBuffer, offset)` para processar o restante e aplicar padding.
+8. Extrair os bytes efetivamente produzidos do buffer de saída.
+9. Para descriptografia: inicializar para decriptografia com os mesmos parâmetros (`new ParametersWithIV(keyParameter, iv)`).
+10. Processar o ciphertext com `ProcessBytes` e `DoFinal`.
+11. `DoFinal` lança exceção quando o padding PKCS#7 é inválido (ciphertext corrompido ou chave incorreta).
+12. Limpar buffers temporários mutáveis quando possível (ex.: arrays de bytes usados para texto claro e ciphertext).
+
+Requisitos:
+- Chave de exatamente 16 bytes.
+- IV de exatamente 16 bytes, novo e aleatório por operação de criptografia.
+- Ciphertext armazenado no campo `value` da estrutura `Secret`.
+- IV armazenado no campo `parameters` da estrutura `Secret`.
+- Não armazenar a chave AES na estrutura `Secret`.
+- Não armazenar o algoritmo na estrutura `Secret`.
 
 APIs confirmadas no BouncyCastle.Cryptography 2.7.0:
 - `Org.BouncyCastle.Crypto.Engines.AesEngine`
@@ -339,14 +360,15 @@ APIs confirmadas no BouncyCastle.Cryptography 2.7.0:
 - `Org.BouncyCastle.Crypto.Paddings.Pkcs7Padding`
 - `Org.BouncyCastle.Crypto.Paddings.PaddedBufferedBlockCipher`
 - `Org.BouncyCastle.Crypto.Parameters.ParametersWithIV`
+- `Org.BouncyCastle.Crypto.Parameters.KeyParameter`
 
-### 7.9 Serialização da estrutura Secret
+### 7.10 Serialização da estrutura Secret
 
 A estrutura `Secret` do protocolo Secret Service tem assinatura D-Bus `(oayays)`:
 - `o` — ObjectPath da sessão.
 - `ay` — Array de bytes dos parâmetros de criptografia (IV AES de 16 bytes para este algoritmo).
 - `ay` — Array de bytes do conteúdo cifrado.
-- `s` — String contendo o nome do algoritmo (`dh-ietf1024-sha256-aes128-cbc-pkcs7`).
+- `s` — String contendo o tipo de conteúdo (ex.: MIME).
 
 **Não existe um campo adicional de tamanho entre `value` e `content_type`.** O identificador do algoritmo é informado durante `OpenSession`, não dentro da estrutura `Secret`.
 
@@ -369,7 +391,7 @@ Os proxies gerados pelo `Tmds.DBus.Generator` a partir do XML oficial representa
 | **Antes da operação** | Respeitar o `CancellationToken` (verificar `IsCancellationRequested` antes de iniciar chamadas D-Bus). |
 | **Conexão** | Propagar o token quando suportado (ex.: `ConnectAsync` do `Tmds.DBus.Protocol` aceita `CancellationToken`). |
 | **Chamada D-Bus já iniciada** | Não prometer cancelamento remoto sem suporte real (o proxy gerado não expõe token por chamada individual). |
-| **Prompt pendente** | Se o token for cancelado enquanto um prompt está aguardando resposta do usuário: enviar `Dismiss` ao prompt (quando apropriado) e tratar a corrida com `Completed`. Se `Completed` já foi emitido, considerar a operação concluída; se `Dismiss` for processado primeiro, retornar `CancelledByUser`. |
+| **Prompt pendente** | Se o token for cancelado enquanto um prompt está aguardando resposta do usuário: enviar `Dismiss` ao prompt (quando apropriado) e tratar a corrida com `Completed`. Se `Completed` já foi emitido, considerar a operação concluída; se `Dismiss` for processado primeiro (a aplicação iniciou o encerramento), retornar `OperationCanceledException`. |
 
 **Cancelamento da aplicação (`OperationCanceledException`) ≠ `CancelledByUser` (usuário dispensou o prompt).** Não misturar.
 
@@ -384,9 +406,9 @@ Não usar `Task.WaitAsync(ct)` nem `CancellationTokenSource` externo como evidê
 
 ---
 
-## 9. Testes determinísticos
+## 10. Testes determinísticos
 
-### 9.1 Testes unitários (sem D-Bus, com mock/abstração de Infrastructure)
+### 10.1 Testes unitários (sem D-Bus, com mock/abstração de Infrastructure)
 - `GetAsync` → `NotFound` quando não há credencial.
 - `SetAsync` + `GetAsync` → recupera o mesmo segredo (upsert).
 - `SetAsync` com item já existente → atualiza via `SetSecret`, depois `GetAsync` retorna o novo segredo.
@@ -399,7 +421,7 @@ Não usar `Task.WaitAsync(ct)` nem `CancellationTokenSource` externo como evidê
 - Resultado de prompt com `dismissed=true` e cancelamento da aplicação → `OperationCanceledException`.
 - Resultado de prompt com `dismissed=false` → prosseguir normalmente.
 
-### 9.2 Testes específicos de Prompt e Unlock
+### 10.2 Testes específicos de Prompt e Unlock
 - Unlock imediato com o item presente no retorno `unlocked`.
 - Unlock com Prompt e item presente no resultado de `Completed`.
 - Prompt dispensado pelo usuário → `CancelledByUser`.
@@ -408,13 +430,13 @@ Não usar `Task.WaitAsync(ct)` nem `CancellationTokenSource` externo como evidê
 - Corrida entre `Completed` e `Dismiss`.
 - Cancelamento da aplicação durante Prompt, distinguindo-o de `CancelledByUser`.
 
-### 9.3 Testes criptográficos (determinísticos, sem D-Bus)
+### 10.3 Testes criptográficos (determinísticos, sem D-Bus)
 - **DH:** gerar par de chaves com o grupo Second Oakley Group 1024 bits; calcular segredo compartilhado em ambos os lados; verificar igualdade; representar como exatamente 128 bytes big-endian; testar caso com zeros à esquerda; rejeitar chave pública inválida.
 - **HKDF-SHA256:** usar IKM de 128 bytes, salt nulo, info vazio; gerar exatamente 16 bytes; comparar com vetores de referência conhecidos quando disponíveis.
 - **AES-128-CBC:** cifrar e decifrar dados de comprimentos variados; IV de 16 bytes; PKCS#7; rejeitar padding inválido; rejeitar ciphertext inválido.
 - **Serialização Secret:** verificar ordem `(oayays)` — ObjectPath da sessão, array de parâmetros (IV), array de valor (ciphertext), string do tipo de conteúdo.
 
-### 9.4 Testes de integração real (obrigatório para concluir M0.3)
+### 10.4 Testes de integração real (obrigatório para concluir M0.3)
 Executar no ambiente do desenvolvedor, preferencialmente Zorin OS 18.2 com GNOME Keyring:
 - Gravar credencial via `SetAsync`, ler via `GetAsync`, verificar igualdade.
 - Reiniciar a aplicação, ler novamente → persiste.
@@ -431,7 +453,7 @@ Todos os testes unitários usam mock/abstração; não exigem root nem keyring c
 
 ---
 
-## 10. Riscos remanescentes
+## 11. Riscos remanescentes
 
 | Risco | Mitigação | Critério de aceitação |
 |-------|-----------|----------------------|
@@ -441,7 +463,7 @@ Todos os testes unitários usam mock/abstração; não exigem root nem keyring c
 | Múltiplos itens com mesmos atributos | `Duplicate`/`UnexpectedFailure`, não resolver silenciosamente | `Duplicate` em todos os três contratos |
 | Object paths voláteis | Nunca usar como identificador permanente; buscar por atributos | Documentado |
 | Sessão DH não suportada pelo serviço | `NotSupported` → falha explícita, nunca fallback `plain` | Tratado no plano |
-| Corrida entre `Completed` e `Dismiss` no prompt | Tratar ambos; não falhar silenciosamente | Especificado na seção 3 |
+| Corrida entre `Completed` e `Dismiss` no prompt | Tratar ambos; não falhar silenciosamente | Especificado na seção 4 |
 | Eliminação completa do segredo da memória gerenciada não é garantida | Documentar limitação; limpar buffers mutáveis quando possível | Documentado |
 | `CreateItem(replace=false)` não garante unicidade entre processos | Detectar duplicatas em operações subsequentes; nunca prometer prevenção | Documentado na seção 6 |
 | Falhas de interoperabilidade com implementações diferentes do Secret Service | Testar com GNOME Keyring no ambiente do desenvolvedor | Teste de integração real |
@@ -449,7 +471,7 @@ Todos os testes unitários usam mock/abstração; não exigem root nem keyring c
 
 ---
 
-## 11. Definition of Done (critérios objetivos)
+## 12. Definition of Done (critérios objetivos)
 
 - `dotnet build -c Release`: 0 erros.
 - `dotnet test -c Release`: todos os testes unitários passando.
@@ -474,7 +496,7 @@ Todos os testes unitários usam mock/abstração; não exigem root nem keyring c
 
 ---
 
-## 12. Estado do Git (confirmação)
+## 13. Estado do Git (confirmação)
 
 - **Branch atual:** `feature/m0-3-credential-store`
 - **Último commit em develop:** `4e2f189 merge: M0.2 Machine Identity into develop` (contém M0.1 e M0.2)
@@ -484,18 +506,18 @@ Todos os testes unitários usam mock/abstração; não exigem root nem keyring c
 
 ---
 
-## 13. Resumo das correções aplicadas nesta versão
+## 14. Resumo das correções aplicadas nesta versão
 
 | Ponto | Correção |
 |-------|----------|
 | 1. Sequência criptográfica | Fluxos detalhados para `CreateItem`, `SetSecret` e `GetSecret`, incluindo quando a criptografia e descriptografia ocorrem. |
 | 2. APIs do BouncyCastle 2.7.0 | Corrigidos nomes e namespaces: `HkdfBytesGenerator` (não `HKDFBytesGenerator`), `HkdfParameters` (não `HKDFParameters`), `DHBasicAgreement`, `DHKeyPairGenerator`, `DHParameters`, `DHPublicKeyParameters`, `DHPrivateKeyParameters`, `AesEngine`, `CbcBlockCipher`, `Pkcs7Padding`, `PaddedBufferedBlockCipher`, `ParametersWithIV`, todos em namespaces corretos (`Org.BouncyCastle.Crypto.Generators`, `Org.BouncyCastle.Crypto.Parameters`, `Org.BouncyCastle.Crypto.Engines`, `Org.BouncyCastle.Crypto.Modes`, `Org.BouncyCastle.Crypto.Paddings`). |
-| 3. Estrutura D-Bus Secret | Corrigido para `(oayays)` com 4 campos: `o` (session ObjectPath), `ay` (IV), `ay` (ciphertext), `s` (algoritmo string). Removido byte de tamanho inexistente. O algoritmo é informado durante `OpenSession`, não dentro da estrutura `Secret`. |
+| 3. Estrutura D-Bus Secret | Corrigido para `(oayays)` com 4 campos: `o` (session ObjectPath), `ay` (IV), `ay` (ciphertext), `s` (tipo de conteúdo). Removido byte de tamanho inexistente. O algoritmo é informado durante `OpenSession`, não dentro da estrutura `Secret`. |
 | 4. Concorrência e duplicidade | Duplicidade preexistente vs concorrência entre instâncias claramente separadas. `replace=false` não garante unicidade. |
 | 5. Classificação de erros | `IsLocked` → `ServiceLocked`; `AccessDenied` → `AccessDenied`; não classificar todo erro de acesso como bloqueio. |
 | 6. Prompt e cancelamento | `CancelledByUser` = usuário dispensou; `OperationCanceledException` = aplicação cancelou via `CancellationToken`. Corrida entre `Completed` e `Dismiss` preserva a origem. |
 | 7. Contratos públicos | Contrato `ICredentialStore` confirmado com `CancellationToken` em todas as operações. Cancelamento da aplicação lança `OperationCanceledException`. |
-| 8. Referência à CVE | CVE-2026-282160 removida (não existe). CVE-2026-63569 confirmada: vulnerabilidade de validação de chave pública efêmera no DHAgreement do BouncyCastle antes da 2.7.0, corrigida na 2.7.0. |
+| 8. Referência à CVE | CVE-2026-282160 removida (não existe). CVE-2026-63569: vulnerabilidade documentada associada a `DHAgreement` no contexto específico da CVE. A implementação planejada utiliza `DHBasicAgreement`, que é uma classe distinta; não há evidência de que a CVE afete diretamente o caminho escolhido. Manter como informação de segurança relevante, não como justificativa direta para a escolha da biblioteca. |
 
 ---
 
