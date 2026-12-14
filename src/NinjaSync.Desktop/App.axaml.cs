@@ -1,11 +1,19 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Microsoft.Extensions.DependencyInjection;
+using NinjaSync.Core.Contracts;
+using NinjaSync.Desktop.Services;
+using NinjaSync.Desktop.ViewModels;
+using System;
+using System.Collections.Generic;
 
 namespace NinjaSync.Desktop;
 
 public partial class App : Application
 {
+    public IServiceProvider? Services { get; private set; }
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -13,11 +21,41 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        ConfigureServices();
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.MainWindow = new MainWindow();
+            var shell = Services!.GetRequiredService<ShellViewModel>();
+            desktop.MainWindow = new MainWindow(shell);
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private void ConfigureServices()
+    {
+        var services = new ServiceCollection();
+
+        // Navigation configuration
+        var viewModelKeys = new Dictionary<string, string>
+        {
+            ["Dashboard"] = "Dashboard",
+            ["MyProfile"] = "MyProfile",
+            ["MyMachines"] = "MyMachines",
+            ["Settings"] = "Settings",
+        };
+
+        var navigationService = new NavigationService(viewModelKeys, "Dashboard");
+        services.AddSingleton<INavigationService>(navigationService);
+        services.AddSingleton<IViewModelLocator, ViewModelLocator>();
+
+        // View models
+        services.AddSingleton<ShellViewModel>();
+        services.AddSingleton<DashboardViewModel>();
+        services.AddSingleton<MyProfileViewModel>();
+        services.AddSingleton<MyMachinesViewModel>();
+        services.AddSingleton<SettingsViewModel>();
+
+        Services = services.BuildServiceProvider();
     }
 }

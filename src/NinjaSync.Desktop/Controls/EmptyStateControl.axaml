@@ -1,0 +1,16 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:controls="clr-namespace:NinjaSync.Desktop.Views.Controls"
+             mc:Ignorable="d" d:DesignWidth="400" d:DesignHeight="300"
+             x:DataType="controls:EmptyStateViewModel"
+             x:Class="NinjaSync.Desktop.Views.Controls.EmptyStateControl">
+
+    <Grid RowDefinitions="Auto,Auto,Auto" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <TextBlock Grid.Row="0" Text="{Binding Icon}" FontSize="48" Foreground="#666" HorizontalAlignment="Center" Margin="0 0 0 16" />
+        <TextBlock Grid.Row="1" Text="{Binding Title}" FontSize="18" FontWeight="Medium" Foreground="#CCC" HorizontalAlignment="Center" TextWrapping="Wrap" Margin="0 0 0 8" />
+        <TextBlock Grid.Row="2" Text="{Binding Description}" FontSize="13" Foreground="#888" HorizontalAlignment="Center" TextWrapping="Wrap" MaxWidth="320" />
+    </Grid>
+
+</UserControl>
