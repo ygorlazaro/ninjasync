@@ -4,7 +4,7 @@
 **Milestone:** M0.3 — Armazenamento seguro de credenciais  
 **Branch:** `feature/m0-3-credential-store` (targets `develop`)  
 **Status:** Proposto — aguardando aprovação do Product Owner  
-**Versão:** 1.1 (fechamento definitivo antes da implementação)
+**Versão:** 1.2 (fechamento definitivo antes da implementação)
 
 ## 1. Contexto e objetivo
 
@@ -125,8 +125,6 @@ Quando uma operação D-Bus retorna um `ObjectPath` de Prompt (diferente de `'/'
 - Na corrida entre `Completed` e `Dismiss`, preservar a origem do cancelamento. Nunca inferir que o usuário cancelou apenas porque `dismissed == true`.
 - Se `Completed` ocorrer antes de a aplicação conseguir dispensar o prompt, processar o resultado real da operação.
 
----
-
 ## 5. Desbloqueio de itens
 
 Não assumir que desbloquear a coleção desbloqueia todos os itens automaticamente.
@@ -145,11 +143,10 @@ A implementação deve:
 | `IsLocked` | `ServiceLocked` |
 | `AccessDenied` | `AccessDenied` |
 | Serviço indisponível / sem sessão D-Bus | `ServiceUnavailable` |
+| Falha de comunicação (ex.: `NoReply`, `NoSession`, `NoSuchObject`) | `ServiceUnavailable` ou `UnexpectedFailure`, conforme o contexto |
 | Falha desconhecida ou não mapeável | `UnexpectedFailure` |
 
 **Não classificar todo erro de acesso como bloqueio.** Se houver uma corrida entre consultar a propriedade `Locked` e executar a operação, mapear o erro efetivamente recebido. **Não converter indiscriminadamente falhas desconhecidas em `ServiceLocked`.**
-
----
 
 ## 6. Semântica de `SetAsync` — upsert (corrigida)
 
@@ -184,8 +181,6 @@ A especificação Secret Service **não garante** que `CreateItem(replace=false)
 5. Confirmar que o novo segredo foi recuperado.
 
 `Duplicate` é reservado à existência de múltiplos itens ou à corrida entre processos durante a criação.
-
----
 
 ## 7. Sessão criptográfica (detalhada)
 
@@ -228,28 +223,26 @@ Não simplifique essas etapas em um fluxo genérico que esconda diferenças entr
 
 ### 7.4 Parâmetros DH (especificados)
 
-- **Grupo:** IETF Second Oakley Group, 1024 bits.
-- **Derivação de chave:** HKDF-SHA256.
-- **Salt:** nulo.
-- **Info:** vazio.
-- **Chave derivada:** AES-128.
-- **Cifra:** AES-CBC.
-- **Preenchimento:** PKCS#7.
-- **IV:** 16 bytes.
-- **Chaves públicas:** inteiros sem sinal em big-endian.
-- **Estrutura D-Bus Secret:** `(oayays)`.
+O protocolo Secret Service utiliza o algoritmo `dh-ietf1024-sha256-aes128-cbc-pkcs7`. O grupo Diffie-Hellman deve ser o **IETF Second Oakley Group, 1024 bits**, definido na seção 6.2 da RFC 2409.
+
+- **Primo (p):** `FFFFFFFF FFFFFFFF C90FDAA2 2168C234 C4C6628B 80DC1CD1 29024E08 8A67CC74 020BBEA6 3B139B22 514A0879 8E3404DD EF9519B3 CD3A431B 302B0A6D F25F1437 4FE1356D 6D51C245 E485B576 625E7EC6 F44C42E9 A637ED6B 0BFF5CB6 F406B7ED EE386BFB 5A899FA5 AE9F2411 7C4B1FE6 49286651 ECE65381 FFFFFFFF FFFFFFFF`
+- **Gerador (g):** 2 (decimal)
+- **Tamanho do primo:** 1024 bits
+- **Representação:** inteiro unsigned big-endian, exatamente 128 bytes, zeros à esquerda preservados
+
+Fonte normativa: RFC 2409, seção 6.2 (Second Oakley Group).
 
 ### 7.5 Componente responsável pela negociação DH
 
 **Decisão técnica:** A aplicação (não o `Tmds.DBus.Protocol`) implementa a negociação Diffie-Hellman. O `Tmds.DBus.Protocol` apenas transporta as mensagens D-Bus; ele não implementa negociação criptográfica.
 
-**Recomendação de biblioteca:** `BouncyCastle.Cryptography` (via pacote NuGet `BouncyCastle.Cryptography`).
+**Recomendação de biblioteca:** `BouncyCastle.Cryptography` (via pacote NuGet `BouncyCastle.Cryptography`, versão 2.7.0).
 
 **Justificativa:**
 - Suporta Diffie-Hellman com parâmetros customizados (grupo Oakley 1024 bits, gerador 2).
 - Suporta representação de inteiros unsigned big-endian via `Org.BouncyCastle.Math.BigInteger`.
-- Suporta HKDF-SHA256 via `Org.BouncyCastle.Crypto.Agreement.Kdf`.
-- Suporta AES-128-CBC com PKCS#7.
+- Suporta HKDF-SHA256 via `Org.BouncyCastle.Crypto.Agreement.Kdf.HKDFBytesGenerator` e `Org.BouncyCastle.Crypto.Parameters.HKDFParameters`.
+- Suporta AES-128-CBC com PKCS#7 via `Org.BouncyCastle.Crypto.Engines.AesEngine`, `Org.BouncyCastle.Crypto.Modes.CbcBlockCipher`, `Org.BouncyCastle.Crypto.Paddings.Pkcs7Padding` e `Org.BouncyCastle.Crypto.Paddings.PaddedBufferedBlockCipher`.
 - Maturidade comprovada, amplamente usada, licença MIT.
 - Compatível com .NET 10 e Linux.
 - Não depende de código nativo (puro C#).
@@ -260,9 +253,91 @@ Não simplifique essas etapas em um fluxo genérico que esconda diferenças entr
 
 **Não adicionar a dependência ao projeto nesta etapa.** Apenas documentar a recomendação.
 
-### 7.6 Limitação de segurança
+### 7.6 Fluxo de negociação Diffie-Hellman (detalhado)
 
-A criptografia de transporte DH definida pelo Secret Service **não oferece proteção contra ataques man-in-the-middle.** Não apresentá-la como autenticação criptográfica completa do canal. Não afirmar que o algoritmo fornece proteção superior à especificada.
+1. Instanciar `DHParameters` com o primo `p` e gerador `g` do Second Oakley Group (1024 bits).
+2. Instanciar `DHKeyGenerationParameters` com um `SecureRandom` e os parâmetros.
+3. Instanciar `DHKeyPairGenerator` com `"DH"` e inicializar com os parâmetros.
+4. Gerar par de chaves (`AsymmetricCipherKeyPair`) — chave privada (`DHPrivateKeyParameters`) e pública (`DHPublicKeyParameters`).
+5. Exportar a chave pública como inteiro big-endian, com exatamente 128 bytes (zeros à esquerda preservados).
+6. Enviar a chave pública ao Secret Service durante `OpenSession`.
+7. Receber a chave pública remota do serviço.
+8. Converter os bytes recebidos para `BigInteger` (unsigned, big-endian).
+9. Instanciar `DHPublicKeyParameters` com o valor público recebido e os mesmos parâmetros DH.
+10. Instanciar `DHBasicAgreement`, inicializar com a chave privada local (`Init`).
+11. Calcular o segredo compartilhado (`CalculateAgreement` com a chave pública remota) — resultado é um `BigInteger`.
+12. Converter o segredo compartilhado para exatamente 128 bytes, unsigned, big-endian, com zeros à esquerda preservados. Rejeitar valores maiores que 128 bytes.
+13. Usar os 128 bytes como Input Keying Material (IKM) para HKDF-SHA256.
+
+### 7.6.1 Pseudocódigo da negociação DH
+
+```csharp
+// 1. Parâmetros fixos (RFC 2409, seção 6.2)
+BigInteger p = new BigInteger(
+    "FFFFFFFF FFFFFFFF C90FDAA2 2168C234 C4C6628B 80DC1CD1 29024E08 8A67CC74 020BBEA6 3B139B22 514A0879 8E3404DD EF9519B3 CD3A431B 302B0A6D F25F1437 4FE1356D 6D51C245 E485B576 625E7EC6 F44C42E9 A637ED6B 0BFF5CB6 F406B7ED EE386BFB 5A899FA5 AE9F2411 7C4B1FE6 49286651 ECE65381 FFFFFFFF FFFFFFFF"
+    .Replace(" ", ""), 16);
+BigInteger g = new BigInteger(2);
+
+// 2. Parâmetros DH
+DHParameters dhParams = new DHParameters(p, g);
+
+// 3. Gerar par de chaves
+IAsymmetricCipherKeyPairGenerator keyPairGenerator = GeneratorUtilities.GetKeyPairGenerator("DH");
+keyPairGenerator.Init(new DHKeyGenerationParameters(new SecureRandom(), dhParams));
+AsymmetricCipherKeyPair keyPair = keyPairGenerator.GenerateKeyPair();
+DHPublicKeyParameters myPublic = (DHPublicKeyParameters)keyPair.Public;
+DHPrivateKeyParameters myPrivate = (DHPrivateKeyParameters)keyPair.Private;
+
+// 4. Enviar myPublic.Y como 128 bytes big-endian
+byte[] myPublicBytes = myPublic.Y.ToByteArrayUnsigned();
+if (myPublicBytes.Length > 128) throw new Exception("Chave pública maior que 128 bytes");
+byte[] myPublic128 = new byte[128];
+Array.Copy(myPublicBytes, 0, myPublic128, 128 - myPublicBytes.Length, myPublicBytes.Length);
+
+// 5. Receber chave pública remota (bytes remotos)
+BigInteger remotePublicY = new BigInteger(remotePublicBytes);
+DHPublicKeyParameters remotePublic = new DHPublicKeyParameters(remotePublicY, dhParams);
+
+// 6. Calcular segredo compartilhado
+DHBasicAgreement agreement = new DHBasicAgreement();
+agreement.Init(myPrivate);
+BigInteger sharedSecret = agreement.CalculateAgreement(remotePublic);
+
+// 7. Converter segredo compartilhado para 128 bytes unsigned big-endian
+byte[] sharedSecretBytes = sharedSecret.ToByteArrayUnsigned();
+if (sharedSecretBytes.Length > 128) throw new Exception("Segredo compartilhado maior que 128 bytes");
+byte[] sharedSecret128 = new byte[128];
+Array.Copy(sharedSecretBytes, 0, sharedSecret128, 128 - sharedSecretBytes.Length, sharedSecretBytes.Length);
+
+// 8. Usar sharedSecret128 como IKM para HKDF-SHA256
+```
+
+### 7.7 Fluxo de HKDF-SHA256
+
+1. Instanciar `HKDFBytesGenerator`.
+2. Inicializar com `new HKDFParameters(sharedSecret128, null, Array.Empty<byte>())` — IKM = segredo compartilhado de 128 bytes, salt = null (convertido para zeros internamente), info = vazio.
+3. Chamar `GenerateBytes(new byte[16], 0, 16)` para obter exatamente 16 bytes de chave derivada.
+4. Usar os 16 bytes como chave AES-128.
+
+### 7.8 Fluxo de AES-128-CBC com PKCS#7
+
+1. Instanciar `AesEngine`.
+2. Instanciar `CbcBlockCipher(new AesEngine())`.
+3. Instanciar `PaddedBufferedBlockCipher(new CbcBlockCipher(new AesEngine()), new Pkcs7Padding())`.
+4. Inicializar para criptografia com `new ParametersWithIV(keyParameter, iv)`.
+5. Criptografar o segredo em texto claro.
+6. Para descriptografia, inicializar para decriptografia com os mesmos parâmetros.
+
+### 7.9 Serialização da estrutura Secret
+
+A estrutura `Secret` do protocolo Secret Service tem assinatura D-Bus `(oayays)`:
+- `o` — ObjectPath da sessão.
+- `ay` — Array de bytes dos parâmetros de criptografia.
+- `ay` — Array de bytes do IV.
+- `y` — Byte (tamanho do nome do algoritmo).
+- `s` — String contendo o nome do algoritmo (`dh-ietf1024-sha256-aes128-cbc-pkcs7`).
+
+Os proxies gerados pelo `Tmds.DBus.Generator` a partir do XML oficial representam essa estrutura nos parâmetros de `CreateItem` e `SetSecret`. A implementação deve construir essa estrutura exatamente na ordem especificada.
 
 ## 8. Segurança de dados
 
@@ -320,7 +395,13 @@ Não usar `Task.WaitAsync(ct)` nem `CancellationTokenSource` externo como evidê
 - Corrida entre `Completed` e `Dismiss`.
 - Cancelamento da aplicação durante Prompt, distinguindo-o de `CancelledByUser`.
 
-### 9.3 Testes de integração real (obrigatório para concluir M0.3)
+### 9.3 Testes criptográficos (determinísticos, sem D-Bus)
+- **DH:** gerar par de chaves com o grupo Second Oakley Group 1024 bits; calcular segredo compartilhado em ambos os lados; verificar igualdade; representar como exatamente 128 bytes big-endian; testar caso com zeros à esquerda; rejeitar chave pública inválida.
+- **HKDF-SHA256:** usar IKM de 128 bytes, salt nulo, info vazio; gerar exatamente 16 bytes; comparar com vetores de referência conhecidos quando disponíveis.
+- **AES-128-CBC:** cifrar e decifrar dados de comprimentos variados; IV de 16 bytes; PKCS#7; rejeitar padding inválido; rejeitar ciphertext inválido.
+- **Serialização Secret:** verificar ordem `(oayays)` — ObjectPath da sessão, array de parâmetros, array de IV, byte do tamanho, string do algoritmo.
+
+### 9.4 Testes de integração real (obrigatório para concluir M0.3)
 Executar no ambiente do desenvolvedor, preferencialmente Zorin OS 18.2 com GNOME Keyring:
 - Gravar credencial via `SetAsync`, ler via `GetAsync`, verificar igualdade.
 - Reiniciar a aplicação, ler novamente → persiste.
@@ -366,7 +447,7 @@ Todos os testes unitários usam mock/abstração; não exigem root nem keyring c
 - `SetAsync` como upsert (CreateItem `replace=false`, `SetSecret` para existente, `Duplicate` para múltiplos).
 - Sessão criptográfica DH (`dh-ietf1024-sha256-aes128-cbc-pkcs7`) com `OpenSession`, `Close`, `NotSupported` tratado, nunca fallback `plain`.
 - Parâmetros DH especificados: IETF Second Oakley Group 1024 bits, HKDF-SHA256, salt nulo, info vazio, chave AES-128, AES-CBC, PKCS#7, IV de 16 bytes, chaves públicas big-endian.
-- Componente de negociação DH definido (recomendação: `BouncyCastle.Cryptography`).
+- Componente de negociação DH definido (recomendação: `BouncyCastle.Cryptography` 2.7.0).
 - `CancelledByUser` distinguível de `ServiceLocked` e de `OperationCanceledException`.
 - `SecretServiceAvailability.Locked` definido como coleção padrão bloqueada (não item específico).
 - `UnexpectedFailure` sem dados sensíveis.
@@ -395,7 +476,7 @@ Todos os testes unitários usam mock/abstração; não exigem root nem keyring c
 | Ponto | Correção |
 |-------|----------|
 | 1. Sequência criptográfica | Fluxos detalhados para `CreateItem`, `SetSecret` e `GetSecret`, incluindo quando a criptografia e descriptografia ocorrem. |
-| 2. Avaliação do BouncyCastle | Versão, classes concretas, parâmetros DH, interoperabilidade, licença, riscos e limitações documentados. |
+| 2. Avaliação do BouncyCastle | Versão 2.7.0, classes concretas (`DHParameters`, `DHKeyGenerationParameters`, `DHKeyPairGenerator`, `DHBasicAgreement`, `BigInteger`, `HKDFBytesGenerator`, `HKDFParameters`, `AesEngine`, `CbcBlockCipher`, `Pkcs7Padding`, `PaddedBufferedBlockCipher`, `ParametersWithIV`), parâmetros DH, interoperabilidade, licença, riscos e limitações documentados. |
 | 3. Concorrência e duplicidade | Duplicidade preexistente vs concorrência entre instâncias claramente separadas. `replace=false` não garante unicidade. |
 | 4. Classificação de erros | `IsLocked` → `ServiceLocked`; `AccessDenied` → `AccessDenied`; não classificar todo erro de acesso como bloqueio. |
 | 5. Prompt e cancelamento | `CancelledByUser` = usuário dispensou; `OperationCanceledException` = aplicação cancelou via `CancellationToken`. Corrida entre `Completed` e `Dismiss` preserva a origem. |
@@ -405,4 +486,4 @@ Todos os testes unitários usam mock/abstração; não exigem root nem keyring c
 
 **Aguardando autorização expressa do Product Owner para iniciar a codificação de M0.3. Nenhum código será implementado nem pacote instalado sem essa autorização.**
 
-**Parecer técnico: READY WITH EXPLICIT PO DECISIONS** — A especificação está completa, mas a implementação da negociação DH depende de confirmação sobre a biblioteca `BouncyCastle.Cryptography` (ou alternativa) antes de adicionar dependências ao projeto.
+**Parecer técnico: READY WITH EXPLICIT PO DECISIONS** — A especificação está completa, mas a implementação da negociação DH depende de confirmação sobre a biblioteca `BouncyCastle.Cryptography` 2.7.0 (ou alternativa) antes de adicionar dependências ao projeto.
