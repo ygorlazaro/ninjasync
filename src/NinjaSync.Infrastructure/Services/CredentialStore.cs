@@ -10,6 +10,14 @@ namespace NinjaSync.Infrastructure.Services;
 /// <summary>
 /// Implementação de <see cref="ICredentialStore"/> baseada no Linux Secret Service
 /// via comunicação D-Bus direta usando <see cref="Tmds.DBus.Connection"/>.
+/// O transporte utiliza <see cref="Tmds.DBus.Protocol"/> internamente através de
+/// <see cref="Connection.CallMethodAsync"/>, sem processos externos (gdbus, dbus-send,
+/// secret-tool, P/Invoke ou libsecret-1.so.0).
+///
+/// As interfaces proxy em <see cref="NinjaSync.Infrastructure.SecretService"/> definem
+/// o contrato D-Bus com atributos <see cref="Tmds.DBus.DBusInterfaceAttribute"/> etc.,
+/// configuradas para uso com o source generator <see cref="Tmds.DBus.Generator"/>
+/// (DBusGeneratorMode=Proxy, XML org.freedesktop.Secrets.xml como AdditionalFiles).
 /// </summary>
 public sealed class CredentialStore : ICredentialStore, IDisposable
 {

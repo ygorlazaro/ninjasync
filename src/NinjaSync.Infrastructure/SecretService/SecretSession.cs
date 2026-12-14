@@ -10,6 +10,7 @@ namespace NinjaSync.Infrastructure.SecretService;
 /// Gerencia uma sessão criptográfica do Secret Service via D-Bus direto.
 /// Realiza a negociação DH durante a abertura da sessão e deriva
 /// a chave AES usada para cifrar segredos nas operações CreateItem/SetSecret/GetSecret.
+/// Usa <see cref="Tmds.DBus.Connection.CallMethodAsync"/> para comunicação D-Bus direta.
 /// </summary>
 public sealed class SecretSession : IDisposable
 {
@@ -30,7 +31,7 @@ public sealed class SecretSession : IDisposable
 
     public static async Task<SecretSession> OpenSessionAsync(CancellationToken cancellationToken = default)
     {
-        dynamic connection = Connection.Session;
+        dynamic connection = Tmds.DBus.Connection.Session;
 
         // 1. Preparar parâmetros DH e gerar par de chaves local
         var dh = DiffieHellman.GenerateKeyPair();
@@ -48,7 +49,7 @@ public sealed class SecretSession : IDisposable
         ).ConfigureAwait(false);
 
         // O resultado é (output: v, result: o)
-        // output = chave pública remota (bytes dentro de variant)
+        // output = chave pública remota (bytes dentro de variant/object)
         // result = ObjectPath da sessão (string)
         var resultArray = result as object[];
         if (resultArray == null || resultArray.Length < 2)
