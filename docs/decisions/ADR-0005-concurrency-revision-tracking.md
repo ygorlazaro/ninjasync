@@ -1,9 +1,9 @@
 # ADR-0005: Explicit revision tracking, concurrent-update detection, and user-directed conflict resolution
 
-**Status:** Approved (revised in second documentation round)  
+**Status:** Approved (revised for POC scope)  
 **Deciders:** Ygor Lazaro (Product Owner), ChatGPT (Architect), Hermes (Lead Engineer)  
 **Date:** 2026-12-14  
-**Revision:** 2
+**Revision:** 3
 
 ## Context
 
@@ -59,10 +59,10 @@ NinjaSync adopts an **optimistic detection-and-resolution** strategy, not a prev
 - If a PATCH operation times out, the client **does not automatically retry the write**. The first request may have been processed by GitHub even though the response did not reach the client.
 - The client must consult the remote state (re-read the Gist) before deciding how to proceed: if the remote content already reflects the intended change, treat as success; if not, surface the conflict to the user.
 
-### Conflict handling for M0
+### Conflict handling for M0 (POC)
 
 - Detect the conflict (remote `updated_at` differs from `lastKnownRevision`).
-- Surface it to the user in the Synchronization screen.
+- Surface it to the user in the Synchronization preview area.
 - Ask the user to resolve: keep local, keep remote, or merge manually.
 - Do **not** implement speculative automatic merge logic.
 
@@ -75,16 +75,15 @@ NinjaSync adopts an **optimistic detection-and-resolution** strategy, not a prev
 
 ### Positive
 - No silent overwrites; conflicts are detected and surfaced to the user.
-- User remains in control of conflict resolution (matches §8 approval requirement).
+- User remains in control of conflict resolution.
 - Simple to implement and reason about; no complex merge engine.
 - Gist revision history provides free recovery material.
 
 ### Negative / Risks
 - **No guarantee against data loss from concurrent writes.** The Clarisse/Leila scenario can result in one user's changes being overwritten. NinjaSync detects this after the fact but cannot prevent it at the API level.
-- Conflict resolution shifts burden to the user; acceptable for M0 per architect decision.
+- Conflict resolution shifts burden to the user; acceptable for POC per architect decision.
 - Read-before-write round trips increase API calls (throttle accordingly; respect 5,000/hr authenticated rate limit).
 
 ## Related
 
 - ADR-0004 (metadata.json structure)
-- §8 (synchronization workflow)

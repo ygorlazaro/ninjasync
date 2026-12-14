@@ -1,7 +1,7 @@
 # Dependency Inventory
 
 **Project:** NinjaSync  
-**Milestone:** M0
+**Milestone:** M0 — Proof of Concept
 
 ## Principle
 
@@ -29,8 +29,9 @@ Every external package must have a concrete, justified use in M0. No package is 
 - **No database package** (SQLite, PostgreSQL, MySQL, Entity Framework) — §4.6 prohibits databases for M0.
 - **No `secret-tool` runtime dependency** — per architect instruction (ADR-0002).
 - **No Avalonia.ReactiveUI** — MVVM via Avalonia native binding; no concrete need justifies this package.
-- **No torrent / Nextcloud / WebDAV provider** — §9 defers these to future milestones.
+- **No torrent / Nextcloud / WebDAV provider** — deferred to future milestones.
 - **No KDE/Qt dependencies** — §6 avoids them.
+- **No C, C++, or Rust dependencies in the core** — per engineering rules.
 
 ## Pending decision
 
@@ -40,3 +41,7 @@ A maintained native C# Linux Secret Service library has not been finally confirm
 
 - `~/.config/ninjasync/` directory and files are created with owner-only permissions (`0700` directories, `0600` files).
 - No tokens or credentials stored in JSON files under `~/.config/ninjasync/`.
+
+## Target framework
+
+- .NET 10 (LTS) for all projects.

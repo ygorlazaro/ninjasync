@@ -1,13 +1,19 @@
 # ADR-0001: GitHub OAuth App with Device Flow for authentication
 
-**Status:** Approved (revised in second documentation round)  
+**Status:** Approved (revised for POC scope)  
 **Deciders:** Ygor Lazaro (Product Owner), ChatGPT (Architect), Hermes (Lead Engineer)  
 **Date:** 2026-12-14  
-**Revision:** 2
+**Revision:** 3
 
 ## Context
 
-NinjaSync needs to authenticate the user against GitHub in order to create, read, and update the shared GitHub Gist that holds the synchronization profile. The authentication flow must run inside a graphical desktop application, and the authenticated user's GitHub username and avatar must be displayed after sign-in (§4.1).
+NinjaSync needs to authenticate the user against GitHub in order to create, read, and update the shared GitHub Gist that holds the synchronization profile. This is one of the three core capabilities of the first POC:
+
+1. Autenticação com GitHub.
+2. Cadastro, identificação e listagem das máquinas associadas ao perfil.
+3. Seleção e persistência dos configuráveis que farão parte do perfil compartilhado.
+
+The authentication flow must run inside a graphical desktop application, and the authenticated user's GitHub username and avatar must be displayed after sign-in.
 
 The application is a distributed desktop client with no backend of its own. It must access and administer Gists on behalf of the user, using the minimum permissions necessary.
 
@@ -65,10 +71,11 @@ Use a **GitHub OAuth App with OAuth 2.0 Device Flow**, requesting the minimum sc
 
 ## Token storage and renewal
 
-- Access token and refresh token are stored in the Linux Secret Service via `ICredentialStore` (ADR-0002), never in plain text, never in the Gist.
+- Access token and refresh token are stored in the Linux Secret Service via `ICredentialStore` (ADR-0002), never in plain text, never in the Gist, never in JSON files under `~/.config/ninjasync/`.
 - Access tokens expire after 8 hours. Before each GitHub API call, the application checks whether the access token is still valid; if expired, it uses the stored refresh token to obtain a new access token and a new refresh token via the token endpoint.
 - Refresh tokens expire after 6 months without use. If the refresh token is expired or invalid, the user must re-authenticate through the Device Flow.
 - Token storage and renewal logic lives in `NinjaSync.Infrastructure`; `NinjaSync.Core` depends only on the `ICredentialStore` interface.
+- Logout deletes the tokens from the Secret Service.
 
 ## Limitations and risks that remain
 

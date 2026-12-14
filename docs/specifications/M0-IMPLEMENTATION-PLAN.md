@@ -1,92 +1,111 @@
 # M0 Implementation Plan
 
 **Project:** NinjaSync  
-**Milestone:** M0 — Foundation & Graphical Application  
+**Milestone:** M0 — Proof of Concept (POC)  
 **Branch:** `feature/step2-adrs-and-plan` (targets `develop`)  
-**Status:** Proposed — awaiting architectural review (revision 2)
+**Status:** Proposed — awaiting architectural review (revision 3)
 
-## 1. Milestones and dependencies
+## 1. POC objective
+
+The first POC demonstrates three core capabilities:
+
+1. **Autenticação com GitHub** — Device Flow, real authentication, Secret Service token storage, logout.
+2. **Cadastro, identificação e listagem das máquinas** — persistent GUID machine ID, registration in shared profile, listing, current machine identification, editable display name, removal with confirmation.
+3. **Seleção e persistência dos configuráveis** — category selection UI, local and shared (Gist) persistence, recovery on a second machine.
+
+The POC does **not** deliver the full Linux configuration synchronization mechanism. It proves that a shared profile can be created, machines associated to it, and configuration categories visually selected.
+
+## 2. Milestones and dependencies (incremental)
 
 | Milestone | Goal | Depends on | Exit criteria |
 |-----------|------|------------|---------------|
-| **M0.1** Solution skeleton & build | .NET 10 solution builds; CI-style `dotnet build` + `dotnet test` green | None (done: commit `78a7e6e`) | `dotnet build -c Release` exit 0; `dotnet test` exit 0 |
-| **M0.2** Core domain & contracts | Machine identity, profile/resource-selection models, `ICredentialStore`, `IGistClient`, `IGitHubClient` interfaces in Core | M0.1 | Core project compiles; interfaces documented |
-| **M0.3** Avalonia foundation & navigation | Shell window, navigation rail, all §5 navigation sections present with real screens (not placeholders) | M0.1 | App launches on Zorin 18.2; navigation switches sections; all screens render with real content |
-| **M0.4** Local persistence & machine identity | `machine-id` GUID generation/corruption handling; local JSON settings; machine registration record | M0.2 | Machine ID persists across runs; corruption detected and reported; atomic write verified |
-| **M0.5** GitHub auth (Device Flow) | OAuth App configured; welcome screen; device code/polling; token stored in Secret Service; username+avatar displayed; token refresh flow | M0.2, M0.3 | Auth flow completes end-to-end; token never on disk in plaintext |
-| **M0.6** Gist persistence & machine registry | Gist discovery/association/creation; `machines.json`/`profile.json`/`metadata.json`; machine listing and removal with confirmation | M0.4, M0.5 | Gist round-trips; machine add/remove reflected in registry; discovery works on second machine |
-| **M0.7** Resource selection UI | Selection categories (Appearance, GNOME, Dev Environment, Applications); persist locally and to shared profile manifest | M0.3, M0.6 | Selections toggle and save to `profile.json` |
-| **M0.8** Testing & verification | Unit tests (Core/Infrastructure), build/run on Zorin 18.2, M0 completion report | All above | `dotnet test` green; app runs unattended on Zorin 18.2 |
+| **M0.1** Desktop foundation and architecture | .NET 10 solution builds; four-project structure; DI in Desktop; Avalonia shell | None (done: commit `78a7e6e`) | `dotnet build -c Release` exit 0; `dotnet test` exit 0 |
+| **M0.2** Persistent machine identity | `machine-id` GUID generation, atomic write, corruption handling, permission error handling | M0.1 | Machine ID persists across runs; corruption detected and reported; atomic write verified |
+| **M0.3** Secure credential storage | `ICredentialStore` interface in Core; Secret Service implementation in Infrastructure; no plaintext fallback | M0.1 | Interface compiles; implementation builds; tokens never in JSON |
+| **M0.4** GitHub authentication (Device Flow) | OAuth App configured; welcome screen; device code/polling; token stored in Secret Service; username+avatar displayed; logout | M0.3, M0.1 | Auth flow completes end-to-end; token never on disk in plaintext |
+| **M0.5** Gist creation and discovery | Gist create/read; discovery via description field; association on second machine; schema validation | M0.4, M0.2 | Gist round-trips; discovery works on second machine; invalid/duplicate Gists handled |
+| **M0.6** Machine registration, listing, removal | Register machine in `machines.json`; list machines; identify current; remove with confirmation; remote registry updated | M0.5, M0.2 | Machine add/remove reflected in shared Gist; current machine identified |
+| **M0.7** Selection and persistence of configurables | Category selection UI (Appearance, Desktop, Terminal, Development, Editors, Applications, Others); persist locally and to `profile.json`; recovery on second machine | M0.6, M0.3 | Selections toggle, save locally and to Gist; recoverable on second machine |
+| **M0.8** Final integration, tests, POC validation | End-to-end two-machine demo; unit tests; build/run on Zorin 18.2; POC completion report | All above | `dotnet test` green; two-machine scenario demonstrated |
 
-## 2. Acceptance criteria (from §10)
+## 3. Acceptance criteria (M0)
 
-1. Complete architecture proposal (ADRs, this plan) ✔ in this step
-2. Initial ADRs ✔ in this step
-3. Executable Avalonia desktop application
-4. Functional graphical navigation (§5 structure — all screens real, none placeholder)
-5. GitHub authentication flow (Device Flow)
-6. Local machine identity (random GUID, corruption handling, atomic write)
-7. Gist creation and persistence (profile/machines/metadata JSON)
-8. Machine registration and listing
-9. Machine removal (explicit, confirmed, updates remote registry)
-10. Resource selection interface (categories, toggleable)
-11. Local and shared JSON persistence
-12. Automated tests
-13. Build and execution instructions
-14. Initial README
-15. M0 completion report
+The POC is considered concluded when the following **two-machine scenario** can be demonstrated end to end:
 
-Items 3–15 remain implementation work (M0.3–M0.8); this step covers items 1–2 only.
+1. Install and open NinjaSync on a first machine.
+2. Authenticate with GitHub (Device Flow).
+3. Create or associate a shared profile (Gist).
+4. Register the first machine.
+5. Select configurable categories.
+6. Persist selections to the shared profile.
+7. Install and open NinjaSync on a second machine.
+8. Authenticate with the same GitHub account.
+9. Discover and associate the same profile.
+10. Register the second machine.
+11. View both machines in the list.
+12. Recover the categories selected on the first machine.
+13. Change a selection and verify its shared persistence.
 
-## 3. What is functional in M0 vs future work
+### Screen-level acceptance criteria
 
-### Dashboard (functional in M0)
+**Dashboard**
 - Real authentication status (signed in / signed out).
-- Identification of the current machine (display name + hostname).
-- Shared profile status (Gist associated or not, last sync timestamp).
-- Sync status when applicable (idle, syncing, error, conflict detected).
+- Current machine identification (display name + hostname).
+- Shared profile status (Gist associated or not).
+- Summary of registered machines.
+- Summary of selected categories.
 
-### My Profile (functional in M0)
-- Categories of resources available: Appearance, GNOME, Developer Environment, Applications.
+**My Profile**
+- Listing of configurable categories: Appearance, Desktop (GNOME), Terminal (fish), Development (.NET, Node.js, NVM, Git), Editors (Vim, Neovim), Applications (APT, Flatpak), Others (extensible).
 - Selection and deselection per category.
-- Count of selected items per category.
-- Persistence: selections saved locally and published to `profile.json` in the shared Gist (via the M0 sync flow with explicit user approval).
+- Persistence of preferences locally and to shared Gist.
+- Indication of local/remote state.
 
-### My Machines (functional in M0)
-- Real listing of registered machines (from `machines.json` in the shared Gist).
+**My Machines**
+- Real listing of registered machines (from `machines.json` in shared Gist).
 - Identification of the current machine.
-- Refresh of the list from the shared Gist.
-- Removal of a machine with explicit confirmation dialog; removal updates the remote registry (`machines.json` in the Gist).
+- Editable display name.
+- Refresh of the list from shared Gist.
+- Removal with explicit confirmation dialog; removal updates remote registry.
 
-### Synchronization (functional in M0, within M0 scope)
-- Real preview of selected configuration categories.
-- Identification of pending changes (local selections not yet published).
-- Explicit user approval before any publication to the Gist.
-- Real display of conflicts and errors (detected per ADR-0005).
-- Does **not** execute effective synchronization of system resources (files, packages, settings). That is future work.
-
-### History (M0: empty state)
-- Presents an appropriate empty state when no sync operations have occurred yet.
-- Does **not** invent history or present fictitious data as real.
-- Real history entries are future work.
-
-### Settings (functional in M0)
+**Settings**
 - GitHub Account: sign in / sign out; show username and avatar.
-- Storage Provider: Gist information and its privacy limitations (unlisted, not private).
-- Application Settings: local configuration; machine display name edit.
+- Profile and Gist information; privacy limitations (unlisted, not private).
+- Machine display name edit.
 
-## 4. Test strategy
+**Synchronization (conceptual preview only)**
+- Conceptual preview of the profile and selections.
+- Does **not** execute effective synchronization of system resources.
+
+**History (future work)**
+- If present, explicitly identified as future functionality; no fictitious data.
+
+## 4. Functionality explicitly OUT of M0
+
+- Automatic application of themes, icons, or cursors.
+- Synchronization of files and dotfiles.
+- Installation and removal of applications.
+- Installation of SDKs, plugins, or tools.
+- Automatic collection of system configuration.
+- Application of remote configuration.
+- Complete synchronization history.
+- Automatic and universal conflict resolution.
+- Synchronization of hardware-specific settings.
+- Nextcloud, WebDAV, or Torrent providers.
+- Client-side encryption (architecture may be prepared for it, but not implemented).
+
+## 5. Test strategy
 
 - **Unit tests** (`NinjaSync.Tests`, xUnit): Core domain logic (machine-ID validation/corruption detection, profile selection serialization, revision-precondition logic) and Infrastructure adapters with mocked `HttpClient`/`ICredentialStore` (no network, no keyring).
 - **Contract tests**: verify JSON round-trips match the Gist schema (`profile.json`, `machines.json`, `metadata.json`).
-- **UI smoke tests** (manual, M0.8): launch app on Zorin 18.2, complete navigation, auth, Gist create/read/update, machine add/remove.
+- **UI smoke tests** (manual, M0.8): launch app on Zorin 18.2, complete navigation, auth, Gist create/read/update, machine add/remove, category selection.
 - **No integration against live GitHub in automated tests** (avoids rate limits and credential exposure in CI); live GitHub exercised manually by the engineer.
 
-## 5. Definition of done for M0
+## 6. Definition of done for M0
 
 - `dotnet build -c Release` exit 0
 - `dotnet test` exit 0, all tests pass
 - Executable builds and runs on Zorin OS 18.2
-- All §10 deliverables 3–15 implemented
-- Commit hashes and M0 completion report documented
+- Two-machine end-to-end scenario demonstrated (items 1–13 above)
+- Commit hashes and POC completion report documented
 - No production code on `main`; all work on `develop`/feature branches

@@ -1,13 +1,13 @@
 # ADR-0002: Linux Secret Service behind `ICredentialStore` for credential storage
 
-**Status:** Approved (revised in second documentation round)  
+**Status:** Approved (revised for POC scope)  
 **Deciders:** Ygor Lazaro (Product Owner), ChatGPT (Architect), Hermes (Lead Engineer)  
 **Date:** 2026-12-14  
-**Revision:** 2
+**Revision:** 3
 
 ## Context
 
-§4.1 and §4.6 require that authentication credentials (GitHub OAuth access/refresh tokens) be stored using the Linux Secret Service/keyring integration, never in plain-text JSON or the Gist. The application must not require elevated privileges to start or operate (§7), and must never silently fall back to plaintext token storage.
+The first POC requires real GitHub authentication with Device Flow, secure token storage via Linux Secret Service, token renewal and expiration handling, and functional logout. Tokens must never be stored in JSON files or plain text.
 
 ## Decision
 
@@ -15,15 +15,18 @@ Store credentials through an `ICredentialStore` abstraction (defined in `NinjaSy
 
 - Investigate a maintained native C# Secret Service library first. Candidate identified: `Ace4896.DBus.Services.Secrets` (D-Bus Secret Service bindings, AOT-friendly, trimmer-friendly, targets .NET 6.0+).
 - If no suitable maintained library is confirmed, evaluate direct D-Bus/libsecret integration (P/Invoke to `libsecret-1`).
-- Do **not** take a dependency on the external `secret-tool` executable (per architect instruction).
+- Do **not** take a dependency on the external `secret-tool` executable.
 - The `ICredentialStore` interface exposes `GetAsync`, `SetAsync`, and `DeleteAsync` keyed by a service name and account name.
 - If the secret store is unavailable or locked at runtime, the application reports the failure to the user and refuses to operate rather than silently degrading to plaintext.
+- Logout deletes the tokens from the Secret Service via `DeleteAsync`.
 
 ## Dependency placement
 
 - `ICredentialStore` interface is defined in `NinjaSync.Core`.
 - The Secret Service implementation lives in `NinjaSync.Infrastructure`.
-- `NinjaSync.Core` has no dependency on D-Bus, libsecret, Avalonia, or GitHub.
+- **Dependency Injection** (`Microsoft.Extensions.DependencyInjection`) is concentrated in `NinjaSync.Desktop` as the composition root. `NinjaSync.Core` does not depend on DI abstractions.
+- **Logging** (`Microsoft.Extensions.Logging`) is included only in projects that effectively use its contracts (`NinjaSync.Desktop`, `NinjaSync.Infrastructure`).
+- `NinjaSync.Core` has no dependency on D-Bus, libsecret, Avalonia, GitHub, or DI containers.
 
 ## Consequences
 

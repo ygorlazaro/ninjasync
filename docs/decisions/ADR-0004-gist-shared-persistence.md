@@ -1,9 +1,9 @@
 # ADR-0004: GitHub Gist as shared persistence; discovery, association, and security
 
-**Status:** Approved (revised in second documentation round)  
+**Status:** Approved (revised for POC scope)  
 **Deciders:** Ygor Lazaro (Product Owner), ChatGPT (Architect), Hermes (Lead Engineer)  
 **Date:** 2026-12-14  
-**Revision:** 2
+**Revision:** 3
 
 ## Context
 
@@ -42,7 +42,7 @@ After successful GitHub authentication (Device Flow), the application lists the 
 
 ### Gist structure
 
-- `profile.json` — shared resource selection and profile metadata
+- `profile.json` — shared resource selection and profile metadata (categories selected by the user)
 - `machines.json` — registered machine records and status
 - `metadata.json` — schema version (`schemaVersion`), profile revision (`profileRevision`), `lastUpdatedAt`, `lastUpdatedBy`
 
@@ -51,8 +51,14 @@ After successful GitHub authentication (Device Flow), the application lists the 
 - **Never** store credentials, access tokens, passwords, or secrets in the Gist.
 - Avoid storing unnecessary sensitive machine information. Machine records are limited to display name, hostname, OS version, app version, registration date, and last check-in. No personal paths.
 - Secret Gists are unlisted: anyone with the Gist URL can access them. They are NOT access-controlled private storage. This must be documented to the user before initial setup or publication of information.
-- Client-side encryption is a possible future improvement (not M0); the Gist client is behind an interface so encryption can be layered later without changing callers.
+- Client-side encryption is a possible future improvement (not POC); the Gist client is behind an interface so encryption can be layered later without changing callers.
 - Gist ID is persisted locally (in the local profile JSON), never hard-coded.
+
+### Machine removal and offline machines
+
+- Removal of a machine from the registry means deleting its record from `machines.json` in the shared Gist. This is a registry-side operation.
+- Removal does **not** revoke the machine's locally stored OAuth token. A machine that was removed but still has a valid token and `machine-id` could attempt to register again when it comes back online.
+- The UI must inform the user that removal removes the machine from the shared registry but does not block or revoke the removed machine's credentials.
 
 ## Integration with authentication flow
 
