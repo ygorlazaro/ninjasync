@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using Avalonia.Threading;
 using NinjaSync.Core.Contracts;
 using NinjaSync.Desktop.Contracts;
 using NinjaSync.Desktop.Models;
@@ -109,28 +110,36 @@ public sealed class ShellViewModel : ViewModelBase
         try
         {
             var result = await _machineIdentityProvider.GetOrCreateMachineIdAsync();
-            if (result is MachineIdResult.Success success)
+            // Atualiza propriedades de binding na UI thread do Avalonia,
+            // pois InitializeIdentityAsync roda em thread pool (fire-and-forget do construtor).
+            await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                MachineId = success.MachineId.ToString();
-                IdentityError = null;
-            }
-            else
-            {
-                IdentityError = result switch
+                if (result is MachineIdResult.Success success)
                 {
-                    MachineIdResult.ReadFailure r => r.Message,
-                    MachineIdResult.WriteFailure w => w.Message,
-                    MachineIdResult.CorruptFile c => c.Message,
-                    MachineIdResult.ConcurrencyFailure c => c.Message,
-                    _ => "Falha desconhecida ao obter a identidade da máquina."
-                };
-                MachineId = null;
-            }
+                    MachineId = success.MachineId.ToString();
+                    IdentityError = null;
+                }
+                else
+                {
+                    IdentityError = result switch
+                    {
+                        MachineIdResult.ReadFailure r => r.Message,
+                        MachineIdResult.WriteFailure w => w.Message,
+                        MachineIdResult.CorruptFile c => c.Message,
+                        MachineIdResult.ConcurrencyFailure c => c.Message,
+                        _ => "Falha desconhecida ao obter a identidade da máquina."
+                    };
+                    MachineId = null;
+                }
+            });
         }
         catch (Exception ex)
         {
-            IdentityError = $"Falha inesperada ao obter a identidade da máquina: {ex.Message}";
-            MachineId = null;
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                IdentityError = $"Falha inesperada ao obter a identidade da máquina: {ex.Message}";
+                MachineId = null;
+            });
         }
     }
 }
