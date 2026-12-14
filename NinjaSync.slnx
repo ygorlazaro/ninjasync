@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/NinjaSync.Core/NinjaSync.Core.csproj" />
+    <Project Path="src/NinjaSync.Desktop/NinjaSync.Desktop.csproj" />
+    <Project Path="src/NinjaSync.Infrastructure/NinjaSync.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NinjaSync.Tests/NinjaSync.Tests.csproj" />
+  </Folder>
+</Solution>

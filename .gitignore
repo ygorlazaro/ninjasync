@@ -1,0 +1,28 @@
+## NinjaSync local state (never commit)
+/src/NinjaSync.Desktop/bin/
+/src/NinjaSync.Desktop/obj/
+/src/NinjaSync.Core/bin/
+/src/NinjaSync.Core/obj/
+/src/NinjaSync.Infrastructure/bin/
+/src/NinjaSync.Infrastructure/obj/
+/tests/NinjaSync.Tests/bin/
+/tests/NinjaSync.Tests/obj/
+**/bin/
+**/obj/
+
+## Local runtime config & credentials (out of repo by design)
+/local-state/
+**/appsettings*.Development.json
+*.user
+*.userprefs
+*.DotSettings.user
+
+## IDE
+.idea/
+.vs/
+*.suo
+*.csproj.user
+
+## OS
+.DS_Store
+Thumbs.db
