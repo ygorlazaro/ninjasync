@@ -497,10 +497,11 @@ Todos os testes unitários usam mock/abstração; não exigem root nem keyring c
 ## 13. Estado do Git (confirmação)
 
 - **Branch atual:** `feature/m0-3-credential-store`
-- **Último commit em develop:** `4e2f189 merge: M0.2 Machine Identity into develop` (contém M0.1 e M0.2)
+- **Último commit na feature:** `051768b fix: use generated D-Bus proxies in credential store` (contém M0.1, M0.2 e M0.3 via develop `4e2f189`)
 - **Working tree:** limpo
-- **Push:** não realizado (não autorizado)
+- **Push:** realizado para `origin/feature/m0-3-credential-store` (SHA `051768b`, confere com o remoto)
 - **main:** intocada
+- **develop:** intocada
 
 ---
 
