@@ -262,9 +262,7 @@ Fonte normativa: RFC 2409, seção 6.2 (Second Oakley Group).
 
 **Alternativa considerada e rejeitada:** APIs nativas do .NET (`System.Security.Cryptography`). O `ECDiffieHellman` implementa apenas Diffie-Hellman sobre curvas elípticas (ECDH), não DH clássico com parâmetros customizados do grupo Oakley 1024 bits. Não há classe pública no .NET nativo que permita criar parâmetros DH clássicos com primo e gerador específicos do RFC 2409/RFC 3526 de forma simples e multiplataforma.
 
-**Limitação conhecida:** Adicionar `BouncyCastle.Cryptography` introduz uma dependência externa. Esta decisão deve ser reavaliada se o Product Owner preferir evitar dependências de criptografia de terceiros.
-
-**Não adicionar a dependência ao projeto nesta etapa.** Apenas documentar a recomendação.
+**Limitação conhecida:** `BouncyCastle.Cryptography` 2.7.0 já foi adicionada ao projeto `NinjaSync.Infrastructure` e aprovada pelo Product Owner. Não há mais decisão pendente sobre esta biblioteca.
 
 ### 7.7 Fluxo de negociação Diffie-Hellman (detalhado)
 
@@ -518,9 +516,10 @@ Todos os testes unitários usam mock/abstração; não exigem root nem keyring c
 | 6. Prompt e cancelamento | `CancelledByUser` = usuário dispensou; `OperationCanceledException` = aplicação cancelou via `CancellationToken`. Corrida entre `Completed` e `Dismiss` preserva a origem. |
 | 7. Contratos públicos | Contrato `ICredentialStore` confirmado com `CancellationToken` em todas as operações. Cancelamento da aplicação lança `OperationCanceledException`. |
 | 8. Referência à CVE | CVE-2026-282160 removida (não existe). CVE-2026-63569: vulnerabilidade documentada associada a `DHAgreement` no contexto específico da CVE. A implementação planejada utiliza `DHBasicAgreement`, que é uma classe distinta; não há evidência de que a CVE afete diretamente o caminho escolhido. Manter como informação de segurança relevante, não como justificativa direta para a escolha da biblioteca. |
+| 9. Proxies gerados | Substituídas chamadas manuais `Connection.CallMethodAsync` com nomes de interface/método em strings e parsing manual de respostas pelos proxies gerados pelo `Tmds.DBus.Generator` (`NinjaSync.Infrastructure.Secrets.Service`, `Collection`, `Item`, `Session`, `Prompt`). Os atributos customizados (`SecretService/DBusAttributes.cs`) e as interfaces manuais duplicadas (`SecretService/SecretServiceProxies.cs`) foram removidos; não há consumidores remanescentes. |
 
 ---
 
-**Aguardando autorização expressa do Product Owner para iniciar a codificação de M0.3. Nenhum código será implementado nem pacote instalado sem essa autorização.**
+**Implementação concluída** na branch `feature/m0-3-credential-store` (commit efetuado na feature, push para `origin/feature/m0-3-credential-store` pendente de revisão/merge do Product Owner). A negociação DH utiliza `BouncyCastle.Cryptography` 2.7.0, já aprovada.
 
-**Parecer técnico: READY WITH EXPLICIT PO DECISIONS** — A especificação está completa, mas a implementação da negociação DH depende de confirmação sobre a biblioteca `BouncyCastle.Cryptography` 2.7.0 (ou alternativa) antes de adicionar dependências ao projeto.
+**Parecer técnico: READY FOR REVIEW** — implementação finalizada, build verde e testes executados; aguardando revisão de arquitetura e autorização de merge.

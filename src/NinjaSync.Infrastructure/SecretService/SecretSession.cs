@@ -2,7 +2,8 @@ using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Math;
 using NinjaSync.Core.Contracts;
 using NinjaSync.Infrastructure.Crypto;
-using Tmds.DBus;
+using NinjaSync.Infrastructure.Secrets;
+using Tmds.DBus.Protocol;
 
 namespace NinjaSync.Infrastructure.SecretService;
 
@@ -10,18 +11,26 @@ namespace NinjaSync.Infrastructure.SecretService;
 /// Gerencia uma sessão criptográfica do Secret Service via D-Bus direto.
 /// Realiza a negociação DH durante a abertura da sessão e deriva
 /// a chave AES usada para cifrar segredos nas operações CreateItem/SetSecret/GetSecret.
-/// Usa <see cref="Tmds.DBus.Connection.CallMethodAsync"/> para comunicação D-Bus direta.
+/// Usa os proxies gerados <see cref="Secrets.Service"/> e <see cref="Secrets.Session"/>
+/// sobre <see cref="Tmds.DBus.Protocol"/> para comunicação D-Bus direta.
 /// </summary>
 public sealed class SecretSession : IDisposable
 {
-    private readonly dynamic _connection;
+    private const string ServiceBusName = "org.freedesktop.secrets";
+    private const string ServiceObjectPath = "/org/freedesktop/secrets";
+
+    private readonly DBusConnection _connection;
+    private readonly Service _service;
+    private Session? _sessionProxy;
     private readonly string _sessionPath;
     private readonly byte[] _aesKey;
     private bool _disposed;
 
-    private SecretSession(dynamic connection, string sessionPath, byte[] aesKey)
+    private SecretSession(DBusConnection connection, Service service, Session sessionProxy, string sessionPath, byte[] aesKey)
     {
         _connection = connection;
+        _service = service;
+        _sessionProxy = sessionProxy;
         _sessionPath = sessionPath;
         _aesKey = aesKey;
     }
@@ -31,32 +40,24 @@ public sealed class SecretSession : IDisposable
 
     public static async Task<SecretSession> OpenSessionAsync(CancellationToken cancellationToken = default)
     {
-        dynamic connection = Tmds.DBus.Connection.Session;
+        var connection = DBusConnection.Session
+            ?? throw new InvalidOperationException("Sessão D-Bus do session bus não está disponível.");
+        var service = new Service(connection, ServiceBusName, new ObjectPath(ServiceObjectPath));
 
         // 1. Preparar parâmetros DH e gerar par de chaves local
         var dh = DiffieHellman.GenerateKeyPair();
         var publicKeyBytes = DiffieHellman.SharedSecretTo128Bytes(dh.PublicKeyY);
 
         // 2. Invocar OpenSession com algoritmo DH e chave pública como entrada
-        var result = await connection.CallMethodAsync(
-            "org.freedesktop.secrets",
-            "/org/freedesktop/secrets",
-            "org.freedesktop.Secret.Service",
-            "OpenSession",
-            "dh-ietf1024-sha256-aes128-cbc-pkcs7",
-            publicKeyBytes,
-            cancellationToken
-        ).ConfigureAwait(false);
+        // O resultado é (output: v, result: o) — output = chave pública remota,
+        // result = ObjectPath da sessão.
+        var result = await service.OpenSessionAsync(
+                "dh-ietf1024-sha256-aes128-cbc-pkcs7",
+                VariantValue.Array(publicKeyBytes))
+            .ConfigureAwait(false);
 
-        // O resultado é (output: v, result: o)
-        // output = chave pública remota (bytes dentro de variant/object)
-        // result = ObjectPath da sessão (string)
-        var resultArray = result as object[];
-        if (resultArray == null || resultArray.Length < 2)
-            throw new InvalidOperationException("OpenSession retornou resultado inesperado.");
-
-        var remotePublicBytes = ExtractBytesFromResult(resultArray[0]);
-        var sessionPathStr = resultArray[1] as string;
+        var remotePublicBytes = ExtractBytesFromVariant(result.Item1);
+        var sessionPathStr = result.Item2.ToString();
 
         if (string.IsNullOrEmpty(sessionPathStr))
             throw new InvalidOperationException("OpenSession não retornou ObjectPath de sessão válido.");
@@ -67,30 +68,26 @@ public sealed class SecretSession : IDisposable
         var sharedSecret = dh.CalculateSharedSecret(remotePublicY);
         var sharedSecret128 = DiffieHellman.SharedSecretTo128Bytes(sharedSecret);
 
-        // 4. Derivar chave AES-128 via HKDF-SHA256
+        // 4. Derivar chave AES-128 via HKDF-SHA256 (salt nulo, info vazio)
         using var hkdf = new HkdfSha256(sharedSecret128, null, Array.Empty<byte>());
         var aesKey = hkdf.GenerateBytes(16);
 
         dh.Dispose();
 
-        return new SecretSession(connection, sessionPathStr, aesKey);
+        var sessionProxy = new Session(connection, ServiceBusName, new ObjectPath(sessionPathStr));
+        return new SecretSession(connection, service, sessionProxy, sessionPathStr, aesKey);
     }
 
-    private static byte[] ExtractBytesFromResult(object variantObj)
+    private static byte[] ExtractBytesFromVariant(VariantValue variant)
     {
-        if (variantObj is byte[] bytes)
-            return bytes;
-        if (variantObj is System.Collections.IEnumerable enumerable)
+        if (variant.Type == VariantValueType.Array && variant.ItemType == VariantValueType.Byte)
         {
-            var list = new List<byte>();
-            foreach (var item in enumerable)
-            {
-                if (item is byte b)
-                    list.Add(b);
-            }
-            return list.ToArray();
+            var bytes = new byte[variant.Count];
+            for (var i = 0; i < variant.Count; i++)
+                bytes[i] = variant.GetItem(i).GetByte();
+            return bytes;
         }
-        throw new InvalidOperationException("Não foi possível extrair bytes do resultado.");
+        throw new InvalidOperationException("Não foi possível extrair bytes da resposta de OpenSession.");
     }
 
     public void Dispose()
@@ -98,6 +95,13 @@ public sealed class SecretSession : IDisposable
         if (!_disposed)
         {
             Array.Clear(_aesKey, 0, _aesKey.Length);
+
+            // Fecha o objeto de sessão no bus (melhor esforço; a conexão é compartilhada).
+#pragma warning disable CS4014 // Chamada fire-and-forget intencional: não há ponto de espera síncrono seguro aqui.
+            _ = _sessionProxy?.CloseAsync();
+#pragma warning restore CS4014
+
+            _sessionProxy = null;
             _disposed = true;
         }
         GC.SuppressFinalize(this);

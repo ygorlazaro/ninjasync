@@ -18,6 +18,8 @@ Store credentials through an `ICredentialStore` abstraction (defined in `NinjaSy
 - **D-Bus protocol layer:** `Tmds.DBus.Protocol` — handles connection and message exchange with the Secret Service daemon.
 - **Source generator:** `Tmds.DBus.Generator` — Roslyn source generator that produces C# proxies from the official XML `org.freedesktop.Secrets.xml`.
 - **Proxy generation:** Proxies are generated in `NinjaSync.Infrastructure` from the official Secret Service XML definition file.
+- **Proxies effectively used:** `CredentialStore` and `SecretSession` call the Secret Service through the generated proxies (`NinjaSync.Infrastructure.Secrets.Service`, `Collection`, `Item`, `Session`, `Prompt`) produced by `Tmds.DBus.Generator` at build time (`AdditionalFiles` + `DBusGeneratorMode=Proxy`). No manual `CallMethodAsync` with string interface/method names remains in the credential store implementation.
+- **Transport library:** only `Tmds.DBus.Protocol` is used for D-Bus transport; the `Tmds.DBus` (dbus-sharp) library is not used for Secret Service communication.
 - **Direct D-Bus communication:** The application speaks directly to the Secret Service D-Bus interface; no intermediary executable or native library is used for D-Bus transport.
 - The `ICredentialStore` interface exposes `GetAsync`, `SetAsync`, and `DeleteAsync` keyed by a service name and account name.
 - If the secret store is unavailable or locked at runtime, the application reports the failure to the user and refuses to operate rather than silently degrading to plaintext.
