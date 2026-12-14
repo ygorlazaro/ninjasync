@@ -227,7 +227,7 @@ O protocolo Secret Service utiliza o algoritmo `dh-ietf1024-sha256-aes128-cbc-pk
 
 - **Primo (p):** `FFFFFFFF FFFFFFFF C90FDAA2 2168C234 C4C6628B 80DC1CD1 29024E08 8A67CC74 020BBEA6 3B139B22 514A0879 8E3404DD EF9519B3 CD3A431B 302B0A6D F25F1437 4FE1356D 6D51C245 E485B576 625E7EC6 F44C42E9 A637ED6B 0BFF5CB6 F406B7ED EE386BFB 5A899FA5 AE9F2411 7C4B1FE6 49286651 ECE65381 FFFFFFFF FFFFFFFF`
 - **Gerador (g):** 2 (decimal)
-- **Tamanho do primo:** 1024 bits
+- **Tamanho do primo:** 1024 bits (128 bytes)
 - **Representação:** inteiro unsigned big-endian, exatamente 128 bytes, zeros à esquerda preservados
 
 Fonte normativa: RFC 2409, seção 6.2 (Second Oakley Group).
@@ -412,7 +412,7 @@ Não usar `Task.WaitAsync(ct)` nem `CancellationTokenSource` externo como evidê
 - **DH:** gerar par de chaves com o grupo Second Oakley Group 1024 bits; calcular segredo compartilhado em ambos os lados; verificar igualdade; representar como exatamente 128 bytes big-endian; testar caso com zeros à esquerda; rejeitar chave pública inválida.
 - **HKDF-SHA256:** usar IKM de 128 bytes, salt nulo, info vazio; gerar exatamente 16 bytes; comparar com vetores de referência conhecidos quando disponíveis.
 - **AES-128-CBC:** cifrar e decifrar dados de comprimentos variados; IV de 16 bytes; PKCS#7; rejeitar padding inválido; rejeitar ciphertext inválido.
-- **Serialização Secret:** verificar ordem `(oayays)` — ObjectPath da sessão, array de parâmetros (IV), array de valor (ciphertext), byte do tamanho, string do algoritmo.
+- **Serialização Secret:** verificar ordem `(oayays)` — ObjectPath da sessão, array de parâmetros (IV), array de valor (ciphertext), string do tipo de conteúdo.
 
 ### 9.4 Testes de integração real (obrigatório para concluir M0.3)
 Executar no ambiente do desenvolvedor, preferencialmente Zorin OS 18.2 com GNOME Keyring:
