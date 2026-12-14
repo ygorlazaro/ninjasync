@@ -17,9 +17,9 @@ public sealed class CredentialStore : ICredentialStore, IDisposable
     private const string ServiceBusName = "org.freedesktop.secrets";
     private const string ServiceObjectPath = "/org/freedesktop/secrets";
 
+    private dynamic? _connection;
     private SecretSession? _session;
     private string? _defaultCollectionPath;
-    private dynamic? _connection;
     private bool _disposed;
 
     public CredentialStore()
@@ -124,14 +124,6 @@ public sealed class CredentialStore : ICredentialStore, IDisposable
         {
             throw;
         }
-        catch (DBusException ex)
-        {
-            return MapDbusException<ReadCredentialResult>(ex);
-        }
-        catch (CryptographicException ex)
-        {
-            return new ReadCredentialResult.UnexpectedFailure { Message = $"Falha criptográfica ao ler credencial: {ex.Message}" };
-        }
         catch (Exception ex)
         {
             return new ReadCredentialResult.UnexpectedFailure { Message = $"Falha inesperada ao ler credencial: {ex.Message}" };
@@ -232,7 +224,7 @@ public sealed class CredentialStore : ICredentialStore, IDisposable
                 if (!unlockResult)
                     return new WriteCredentialResult.ServiceLocked { Message = "Item bloqueado e não pôde ser desbloqueado." };
 
-                await Connection.CallMethodAsync(
+                var setResult = await Connection.CallMethodAsync(
                     ServiceBusName,
                     itemPath,
                     "org.freedesktop.Secret.Item",
@@ -241,20 +233,15 @@ public sealed class CredentialStore : ICredentialStore, IDisposable
                     cancellationToken
                 ).ConfigureAwait(false);
 
+                if (IsFailure(setResult))
+                    return new WriteCredentialResult.ServiceUnavailable { Message = "Secret Service indisponível." };
+
                 return new WriteCredentialResult.Success();
             }
         }
         catch (OperationCanceledException)
         {
             throw;
-        }
-        catch (DBusException ex)
-        {
-            return MapDbusException<WriteCredentialResult>(ex);
-        }
-        catch (CryptographicException ex)
-        {
-            return new WriteCredentialResult.UnexpectedFailure { Message = $"Falha criptográfica ao gravar credencial: {ex.Message}" };
         }
         catch (Exception ex)
         {
@@ -318,7 +305,7 @@ public sealed class CredentialStore : ICredentialStore, IDisposable
             if (!unlockResult)
                 return new DeleteCredentialResult.ServiceLocked { Message = "Item bloqueado e não pôde ser desbloqueado." };
 
-            await Connection.CallMethodAsync(
+            var deleteResult = await Connection.CallMethodAsync(
                 ServiceBusName,
                 itemPath,
                 "org.freedesktop.Secret.Item",
@@ -326,15 +313,14 @@ public sealed class CredentialStore : ICredentialStore, IDisposable
                 cancellationToken
             ).ConfigureAwait(false);
 
+            if (IsFailure(deleteResult))
+                return new DeleteCredentialResult.ServiceUnavailable { Message = "Secret Service indisponível." };
+
             return new DeleteCredentialResult.Success();
         }
         catch (OperationCanceledException)
         {
             throw;
-        }
-        catch (DBusException ex)
-        {
-            return MapDbusException<DeleteCredentialResult>(ex);
         }
         catch (Exception ex)
         {
@@ -347,6 +333,7 @@ public sealed class CredentialStore : ICredentialStore, IDisposable
         if (!_disposed)
         {
             _session = null;
+            _connection = null;
             _disposed = true;
         }
         GC.SuppressFinalize(this);
@@ -514,6 +501,17 @@ public sealed class CredentialStore : ICredentialStore, IDisposable
         return result != null;
     }
 
+    private static bool IsFailure(object result)
+    {
+        if (result is object[] arr && arr.Length >= 2)
+        {
+            var first = arr[0];
+            if (first is string s && s.StartsWith("org.freedesktop.DBus.Error"))
+                return true;
+        }
+        return false;
+    }
+
     private static bool LabelContains(object result, string label)
     {
         return result?.ToString()?.Contains(label) ?? false;
@@ -550,24 +548,21 @@ public sealed class CredentialStore : ICredentialStore, IDisposable
 
     #region Mapeamento de erros D-Bus
 
-    private static TResult MapDbusException<TResult>(DBusException ex)
+    private static TResult MapDbusException<TResult>(Exception ex)
         where TResult : class
     {
-        var errorName = ex.ErrorName ?? string.Empty;
+        var errorName = ex.Message ?? string.Empty;
 
-        return errorName switch
-        {
-            "org.freedesktop.Secret.Error.IsLocked" or "org.freedesktop.Secret.Error.Locked" =>
-                CreateLocked<TResult>(),
-            "org.freedesktop.Secret.Error.AccessDenied" =>
-                CreateAccessDenied<TResult>(),
-            "org.freedesktop.Secret.Error.NoSuchObject" or "org.freedesktop.Secret.Error.NoSession" =>
-                CreateServiceUnavailable<TResult>("Sessão ou objeto do Secret Service não encontrado."),
-            "org.freedesktop.Secret.Error.NotSupported" =>
-                CreateServiceUnavailable<TResult>("Operação não suportada pelo Secret Service."),
-            _ =>
-                CreateUnexpectedFailure<TResult>($"Erro D-Bus: {ex.Message}")
-        };
+        if (errorName.Contains("IsLocked") || errorName.Contains("Locked"))
+            return CreateLocked<TResult>();
+        if (errorName.Contains("AccessDenied"))
+            return CreateAccessDenied<TResult>();
+        if (errorName.Contains("NoSuchObject") || errorName.Contains("NoSession"))
+            return CreateServiceUnavailable<TResult>("Sessão ou objeto do Secret Service não encontrado.");
+        if (errorName.Contains("NotSupported"))
+            return CreateServiceUnavailable<TResult>("Operação não suportada pelo Secret Service.");
+
+        return CreateUnexpectedFailure<TResult>($"Erro D-Bus: {ex.Message}");
     }
 
     private static TResult CreateLocked<TResult>() where TResult : class
