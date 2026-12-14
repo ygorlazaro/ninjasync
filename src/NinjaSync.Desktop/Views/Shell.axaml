@@ -1,0 +1,54 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:controls="clr-namespace:NinjaSync.Desktop.Views.Controls"
+             xmlns:viewModels="clr-namespace:NinjaSync.Desktop.ViewModels"
+             xmlns:coreModels="clr-namespace:NinjaSync.Core.Models;assembly=NinjaSync.Core"
+             mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="700"
+             x:DataType="viewModels:ShellViewModel"
+             x:Class="NinjaSync.Desktop.Views.Shell">
+
+    <UserControl.Styles>
+        <Style Selector="Button.navButton">
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Padding" Value="16 12" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="14" />
+        </Style>
+        <Style Selector="Button.navButton:pointerover">
+            <Setter Property="Background" Value="#2D2D2D" />
+        </Style>
+    </UserControl.Styles>
+
+    <DockPanel LastChildFill="True">
+
+        <!-- Sidebar -->
+        <Border DockPanel.Dock="Left" Width="240" Background="#1E1E1E" BorderBrush="#333" BorderThickness="0 0 1 0">
+            <StackPanel Margin="0 24 0 0" Spacing="4">
+                <TextBlock Text="NinjaSync" FontSize="20" FontWeight="Bold" Foreground="#FFF" Margin="16 0 16 24" />
+
+                <ItemsControl ItemsSource="{Binding NavigationItems}" Margin="0">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="coreModels:NavigationItem">
+                            <Button Classes="navButton"
+                                    Content="{Binding Title}"
+                                    Command="{Binding $parent[UserControl].DataContext.NavigateCommand}"
+                                    CommandParameter="{Binding Key}"
+                                    Margin="0 4" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- Content -->
+        <Border Margin="24 24 24 24" Background="Transparent">
+            <ContentControl Content="{Binding CurrentViewModel}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+        </Border>
+
+    </DockPanel>
+
+</UserControl>
