@@ -34,6 +34,12 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
+    // AVLN3001 (MainWindow sem construtor público padrão): intencional. O MainWindow
+    // é instanciado exclusivamente via DI com construtor que recebe ShellViewModel
+    // (composition root no Desktop, ADR-0006). Nunca é instanciado pelo carregador de
+    // recursos XAML do Avalonia. Não se introduz construtor padrão apenas para silenciar
+    // o warning, pois isso quebraria a injeção de dependência.
+
     private void ConfigureServices()
     {
         var services = new ServiceCollection();

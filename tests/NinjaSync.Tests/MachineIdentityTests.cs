@@ -186,7 +186,7 @@ public class MachineIdentityTests : IAsyncLifetime
 
         // O provider não conhece nem armazena display name; o Machine ID é puro GUID.
         Assert.NotEqual(Guid.Empty, success.MachineId);
-        Assert.Equal(success.MachineId.ToString().Length, 36);
+        Assert.Equal(36, success.MachineId.ToString().Length);
     }
 
     [Fact(DisplayName = "11. Escrita atômica não deixa arquivo temp após falha")]
@@ -224,10 +224,8 @@ public class MachineIdentityTests : IAsyncLifetime
         var task1 = provider1.GetOrCreateMachineIdAsync();
         var task2 = provider2.GetOrCreateMachineIdAsync();
 
-        await Task.WhenAll(task1, task2);
-
-        var success1 = Assert.IsType<MachineIdResult.Success>(task1.Result);
-        var success2 = Assert.IsType<MachineIdResult.Success>(task2.Result);
+        var success1 = Assert.IsType<MachineIdResult.Success>(await task1);
+        var success2 = Assert.IsType<MachineIdResult.Success>(await task2);
 
         // Ambas devem utilizar o mesmo GUID (apenas uma identidade criada).
         Assert.Equal(success1.MachineId, success2.MachineId);
@@ -237,6 +235,35 @@ public class MachineIdentityTests : IAsyncLifetime
         Assert.Single(files);
     }
 
+    [Fact(DisplayName = "14. Diretórios independentes geram identidades distintas")]
+    public async Task IndependentDirectories_GenerateDistinctIdentities()
+    {
+        var dirA = Path.Combine(_tempRoot, "machine-a");
+        var dirB = Path.Combine(_tempRoot, "machine-b");
+        Directory.CreateDirectory(dirA);
+        Directory.CreateDirectory(dirB);
+
+        var providerA = CreateProvider(dirA, "machine-id.json");
+        var providerB = CreateProvider(dirB, "machine-id.json");
+
+        var resultA = await providerA.GetOrCreateMachineIdAsync();
+        var resultB = await providerB.GetOrCreateMachineIdAsync();
+
+        var successA = Assert.IsType<MachineIdResult.Success>(resultA);
+        var successB = Assert.IsType<MachineIdResult.Success>(resultB);
+
+        // Cada máquina deve gerar e manter seu próprio GUID, diferente um do outro.
+        Assert.NotEqual(successA.MachineId, successB.MachineId);
+
+        // Cada um recupera seu próprio GUID em novas instâncias do provider.
+        var providerA2 = CreateProvider(dirA, "machine-id.json");
+        var providerB2 = CreateProvider(dirB, "machine-id.json");
+        var resultA2 = await providerA2.GetOrCreateMachineIdAsync();
+        var resultB2 = await providerB2.GetOrCreateMachineIdAsync();
+
+        Assert.Equal(successA.MachineId, Assert.IsType<MachineIdResult.Success>(resultA2).MachineId);
+        Assert.Equal(successB.MachineId, Assert.IsType<MachineIdResult.Success>(resultB2).MachineId);
+    }
     [Fact(DisplayName = "13. Permissões do diretório e arquivo (0700 / 0600) no Linux")]
     public async Task Permissions_Directory0700_File0600()
     {

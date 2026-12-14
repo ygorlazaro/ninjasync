@@ -147,12 +147,16 @@ public sealed class MachineIdentityProvider : IMachineIdentityProvider
             var payload = JsonSerializer.Serialize(new { machineId });
             await File.WriteAllTextAsync(tempFile, payload, Encoding.UTF8, cancellationToken);
 
+            // Define permissões restritas no arquivo temporário ANTES da publicação,
+            // para não deixar uma janela de exposição com permissões padrão (geralmente 0644/0666).
+            SetUnixFilePermissions(tempFile, 384); // 0o600
+
             // Publicação atômica e exclusiva: Move SEM overwrite garante que apenas
             // uma instância cria o arquivo definitivo. Se outra instância já criou,
             // Move lança IOException e lemos o arquivo vencedor.
             File.Move(tempFile, _filePath, overwrite: false);
 
-            SetUnixFilePermissions(_filePath, 384); // 0o600
+            SetUnixFilePermissions(_filePath, 384); // 0o600 (reaplica por segurança)
 
             return new MachineIdResult.Success { MachineId = machineId };
         }
